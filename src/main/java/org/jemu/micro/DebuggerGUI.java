@@ -305,7 +305,7 @@ public class DebuggerGUI extends JFrame implements ActionListener, ListSelection
         SeikoUC2000Display display = new SeikoUC2000Display();
         
         // fill memory with something
-        java.io.InputStream is = Class.class.getResourceAsStream("/tetris.bin");
+        java.io.InputStream is = DebuggerGUI.class.getResourceAsStream("/tetris.bin");
         int fileByte = is.read();
         int pos = 0x1800;
         while(fileByte >= 0) {

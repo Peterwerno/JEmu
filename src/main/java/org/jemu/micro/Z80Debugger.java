@@ -4705,7 +4705,7 @@ public class Z80Debugger extends Z80 implements Debugger {
         try {
             String className = "org.ansic.micro.Z80Debugger$" + mnem1;
             Class theClass = Class.forName(className);
-            Object theObj = theClass.newInstance();
+            Object theObj = theClass.getDeclaredConstructor().newInstance();
             
             Mnemonic mnem = (Mnemonic)theObj;
             
@@ -4717,7 +4717,7 @@ public class Z80Debugger extends Z80 implements Debugger {
         catch (SyntaxErrorException sex) {
             throw sex;
         }
-        catch (ClassNotFoundException | IllegalAccessException | InstantiationException ex) {
+        catch (ReflectiveOperationException ex) {
             Logger.getLogger(DebuggerGUI.class.getName()).log(Level.SEVERE, null, ex);
             throw new SyntaxErrorException("Syntax error in <" + mnemonic + ">");
         }
