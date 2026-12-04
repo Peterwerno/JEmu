@@ -31,3 +31,6 @@ nb-configuration.xml
 
 # macOS
 .DS_Store
+
+# Firmware ROM images (not distributed with the project)
+*.rom

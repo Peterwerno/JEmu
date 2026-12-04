@@ -15,3 +15,14 @@ containing `pom.xml` as a project; *Run Project* starts `org.jemu.micro.Debugger
 
 The original NetBeans 8 / Ant project files were removed in favour of the Maven build;
 they are still available in the Git history.
+
+## Seiko UC-2000 firmware
+
+`SeikoUC2000Hardware` emulates the UC-2000 hardware and runs the original
+firmware ROM. The ROM image is not part of this repository. Copy `UC2000.rom`
+(6144 bytes) from [Emulator2000](https://github.com/azya52/Emulator2000)
+(`assets/UC2000.rom`) to `src/main/resources/UC2000.rom`; without it the
+firmware test is skipped.
+
+The hardware emulation is a port of Emulator2000 by azya52 (CC0); see also the
+[UC-2000 reverse engineering project](https://github.com/azya52/seiko).
