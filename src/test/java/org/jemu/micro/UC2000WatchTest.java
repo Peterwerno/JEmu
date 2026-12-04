@@ -43,6 +43,7 @@ class UC2000WatchTest {
         {"/hit.bin", "HIT GAME"},
         {"/amida.bin", "AMIDA KUJI"},
         {"/sched.bin", "* 1- 1 SUN"},
+        {"/platformer.bin", "START"},
     };
 
     private UC2000Watch watch() throws IOException {
@@ -143,5 +144,49 @@ class UC2000WatchTest {
         watch.upload(hit, "hit");
         finishUpload(watch);
         assertTrue(status.get(status.size() - 1).contains("failed"), String.join(" / ", status));
+    }
+
+    @Test
+    void facePackAddsWatchFaces() throws IOException {
+        UC2000Watch watch = watch();
+        watch.runSeconds(2);
+        watch.upload(resource("/facepack.bin"), "facepack");
+        finishUpload(watch);
+        for (int i = 0; i < 4; i++) {
+            press(watch, SeikoUC2000Hardware.KEY_MODE);   // alarm, stopwatch, time, face pack
+        }
+        String face = watch.getLcd().getText();
+        assertTrue(face.contains("JAN"), face);
+
+        // SELECT held + MODE switches to the next face
+        watch.pressKey(SeikoUC2000Hardware.KEY_RIGHT);
+        press(watch, SeikoUC2000Hardware.KEY_MODE);
+        watch.releaseKey(SeikoUC2000Hardware.KEY_RIGHT);
+        watch.runSeconds(1);
+        assertTrue(!watch.getLcd().getText().equals(face), "face did not change");
+    }
+
+    @Test
+    void graphicModeDemoRuns() throws IOException {
+        UC2000Watch watch = watch();
+        watch.runSeconds(2);
+        watch.upload(resource("/graphicmode.bin"), "graphicmode");
+        finishUpload(watch);
+        press(watch, SeikoUC2000Hardware.KEY_MODE);
+        press(watch, SeikoUC2000Hardware.KEY_RIGHT);
+        boolean inApplication = false;
+        long end = watch.getMachineCycles() + UC2000Watch.MCYCLES_PER_SECOND;
+        while (watch.getMachineCycles() < end) {
+            watch.step();
+            inApplication |= watch.getCpu().getPC() >= 0xC00;
+        }
+        assertTrue(inApplication, "not running in application RAM");
+        int dots = 0;
+        for (int y = 0; y < UC2000LcdController.HEIGHT; y++) {
+            for (int x = 0; x < UC2000LcdController.WIDTH; x++) {
+                dots += watch.getLcd().getPixel(x, y);
+            }
+        }
+        assertTrue(dots > 100, "picture expected, only " + dots + " dots set");
     }
 }

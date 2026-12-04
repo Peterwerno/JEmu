@@ -30,5 +30,10 @@ Run `org.jemu.micro.UC2000Viewer` (default for *Run Project*). Keys: 1/Left = SE
 through the emulated TRANSMIT interface (menu *Application*); afterwards they
 appear in the MODE cycle and are started with SELECT.
 
+Built-in applications: the original Seiko applications (Tetris is azya52's
+homebrew) plus the homebrew programs *The Platformer*, *FacePack* (watch faces,
+SELECT+MODE switches the face) and the graphic mode demo by azya52 from
+https://github.com/azya52/seiko/tree/master/apps.
+
 The hardware emulation is a port of Emulator2000 by azya52 (CC0); see also the
 [UC-2000 reverse engineering project](https://github.com/azya52/seiko).

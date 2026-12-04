@@ -66,7 +66,7 @@ public class UC2000Viewer {
     private static final int FPS = 60;
     private static final int UPLOAD_SPEED = 25;
 
-    /** Applications delivered as resources: {menu label, resource}. */
+    /** Applications delivered as resources: {menu label, resource}; null = separator. */
     private static final String[][] BUILTIN_APPS = {
         {"Tetris", "/tetris.bin"},
         {"Race", "/race.bin"},
@@ -74,6 +74,11 @@ public class UC2000Viewer {
         {"Hit", "/hit.bin"},
         {"Amida", "/amida.bin"},
         {"Schedule", "/sched.bin"},
+        null,
+        // homebrew by azya52, https://github.com/azya52/seiko/tree/master/apps
+        {"The Platformer", "/platformer.bin"},
+        {"Watch faces (FacePack: SELECT+MODE changes face)", "/facepack.bin"},
+        {"Graphic mode demo", "/graphicmode.bin"},
     };
 
     /** Distance between two dots in screen pixels; a dot covers 80% of it. */
@@ -136,6 +141,10 @@ public class UC2000Viewer {
     private JMenuBar menu() {
         JMenu apps = new JMenu("Application");
         for (String[] app : BUILTIN_APPS) {
+            if (app == null) {
+                apps.addSeparator();
+                continue;
+            }
             JMenuItem item = new JMenuItem("Upload " + app[0]);
             item.addActionListener(e -> uploadResource(app[0], app[1]));
             apps.add(item);
