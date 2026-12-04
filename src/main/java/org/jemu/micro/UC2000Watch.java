@@ -46,6 +46,10 @@ public class UC2000Watch {
     /** Machine cycles per second (32768 Hz main clock, 8 clocks per machine cycle). */
     public static final int MCYCLES_PER_SECOND = SeikoUC2000Hardware.MAIN_FREQ / 8;
 
+    /** Key codes of the UC-2200 keyboard's CNT key (contrast). */
+    public static final int CODE_CONTRAST_UP = 0x12;
+    public static final int CODE_CONTRAST_DOWN = 0x1F;
+
     public static final int PAGE_SIZE = 256;
     public static final int MAX_PAGES = UC2000Memory.EXTERNAL_SIZE / PAGE_SIZE;
 
@@ -148,16 +152,7 @@ public class UC2000Watch {
             throw new IllegalStateException("upload already in progress");
         }
         int pages = Math.min(MAX_PAGES, (image.length + PAGE_SIZE - 1) / PAGE_SIZE);
-        long t = this.cpu.getMachineCycles();
-
-        t = scheduleKey(t, SeikoUC2000Hardware.KEY_TRANSMIT);
-        at(t += ms(500), () -> {
-            if (!this.lcd.getText().contains("STAND-BY")) {
-                this.events.clear();
-                this.statusListener.accept("Upload of " + name
-                        + " failed: watch did not enter TRANSMIT STAND-BY (is an application running?)");
-            }
-        });
+        long t = enterStandBy("Upload of " + name);
         for (int page = 0; page < pages; page++) {
             final int p = page;
             at(t, () -> this.statusListener.accept(String.format("Uploading %s: page %d of %d", name, p + 1, pages)));
@@ -176,6 +171,44 @@ public class UC2000Watch {
         t = scheduleKey(t, SeikoUC2000Hardware.KEY_TRANSMIT);
         at(t + ms(500), () -> this.statusListener.accept(
                 name + " uploaded - press MODE to find it, SELECT to start"));
+    }
+
+    /**
+     * Schedules a contrast change the way the UC-2200 keyboard does it:
+     * TRANSMIT, then the CNT key code (0x12 = more, 0x1F = less) once per
+     * step, then TRANSMIT again. Like an upload this does not work while an
+     * application is running.
+     *
+     * @param steps (int) number of steps, positive = more contrast
+     */
+    public void adjustContrast(int steps) {
+        if (isBusy()) {
+            throw new IllegalStateException("watch is busy");
+        }
+        long t = enterStandBy("Contrast change");
+        for (int i = 0; i < Math.abs(steps); i++) {
+            t = send(t, steps > 0 ? CODE_CONTRAST_UP : CODE_CONTRAST_DOWN, 200);
+        }
+        t = scheduleKey(t, SeikoUC2000Hardware.KEY_TRANSMIT);
+        at(t + ms(300), () -> this.statusListener.accept("Contrast " + this.lcd.getContrast()));
+    }
+
+    /**
+     * Schedules pressing TRANSMIT and checking that the watch shows
+     * TRANSMIT STAND-BY (otherwise everything scheduled is cancelled).
+     *
+     * @return the time when data can be sent
+     */
+    private long enterStandBy(String what) {
+        long t = scheduleKey(this.cpu.getMachineCycles(), SeikoUC2000Hardware.KEY_TRANSMIT);
+        at(t += ms(500), () -> {
+            if (!this.lcd.getText().contains("STAND-BY")) {
+                this.events.clear();
+                this.statusListener.accept(what
+                        + " failed: watch did not enter TRANSMIT STAND-BY (is an application running?)");
+            }
+        });
+        return t;
     }
 
     private static long ms(double millis) {

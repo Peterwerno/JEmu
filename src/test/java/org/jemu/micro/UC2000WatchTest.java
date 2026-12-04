@@ -189,4 +189,18 @@ class UC2000WatchTest {
         }
         assertTrue(dots > 100, "picture expected, only " + dots + " dots set");
     }
+
+    @Test
+    void contrastCanBeChanged() throws IOException {
+        UC2000Watch watch = watch();
+        watch.runSeconds(2);
+        int initial = watch.getLcd().getContrast();
+        watch.adjustContrast(3);
+        finishUpload(watch);
+        assertEquals(initial + 3, watch.getLcd().getContrast());
+        watch.adjustContrast(-5);
+        finishUpload(watch);
+        assertEquals(initial - 2, watch.getLcd().getContrast());
+        assertTrue(watch.getLcd().getText().contains("SUNDAY"), "back to the time display expected");
+    }
 }

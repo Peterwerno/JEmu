@@ -54,7 +54,8 @@ import javax.swing.filechooser.FileNameExtensionFilter;
  * "Application"); during an upload the emulation runs faster.
  *
  * Keyboard: 1 / Left = left button (SET), 2 / M = MODE,
- * 3 / Space = TRANSMIT, 4 / Right = right button (SELECT).
+ * 3 / Space = TRANSMIT, 4 / Right = right button (SELECT),
+ * + / - = contrast (like the CNT key of the UC-2200 keyboard).
  *
  * Requires UC2000.rom in src/main/resources.
  *
@@ -154,8 +155,17 @@ public class UC2000Viewer {
         fromFile.addActionListener(e -> uploadFile());
         apps.add(fromFile);
 
+        JMenu display = new JMenu("Display");
+        JMenuItem more = new JMenuItem("Contrast +   (key +)");
+        more.addActionListener(e -> contrast(1));
+        display.add(more);
+        JMenuItem less = new JMenuItem("Contrast -   (key -)");
+        less.addActionListener(e -> contrast(-1));
+        display.add(less);
+
         JMenuBar bar = new JMenuBar();
         bar.add(apps);
+        bar.add(display);
         return bar;
     }
 
@@ -197,6 +207,15 @@ public class UC2000Viewer {
             return;
         }
         this.watch.upload(image, name);
+    }
+
+    /** Changes the contrast through the emulated keyboard (CNT key). */
+    private void contrast(int steps) {
+        if (this.watch.isBusy()) {
+            this.message = "Please wait - the watch is busy";
+            return;
+        }
+        this.watch.adjustContrast(steps);
     }
 
     private JButton keyButton(String label, int key) {
@@ -267,6 +286,17 @@ public class UC2000Viewer {
         @Override
         public boolean dispatchKeyEvent(KeyEvent e) {
             if (UC2000Viewer.this.frame == null || !UC2000Viewer.this.frame.isFocused()) {
+                return false;
+            }
+            if (e.getID() == KeyEvent.KEY_TYPED) {
+                if (e.getKeyChar() == '+') {
+                    contrast(1);
+                    return true;
+                }
+                if (e.getKeyChar() == '-') {
+                    contrast(-1);
+                    return true;
+                }
                 return false;
             }
             int key;
