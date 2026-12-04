@@ -1005,8 +1005,8 @@ public class Intel4004Debugger extends Intel4004 implements Debugger {
         String mnem1 = st.nextToken();
         
         try {
-            String className = "org.ansic.micro.Intel4004Debugger$" + mnem1;
-            Class theClass = Class.forName(className);
+            String className = Intel4004Debugger.class.getName() + "$" + mnem1;
+            Class<?> theClass = Class.forName(className);
             Object theObj = theClass.getDeclaredConstructor().newInstance();
             
             Z80Debugger.Mnemonic mnem = (Z80Debugger.Mnemonic)theObj;

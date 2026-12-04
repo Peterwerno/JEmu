@@ -246,7 +246,7 @@ public class Z80 implements CPU {
      * @throws OpCodeException if there was a problem
      */
     protected void clearFlag(byte flagNum) throws OpCodeException {
-        this.regF &= (0xFF - flagNum);
+        this.regF = (byte)(this.regF & (0xFF - flagNum));
     }
     
     /**
@@ -1654,7 +1654,7 @@ public class Z80 implements CPU {
         
         if((this.regA & 0xF0) > 0x09) {
             if(this.checkFlag(FLAG_C)) {
-                this.regA += 0xA0;
+                this.regA = (byte)(this.regA + 0xA0);
                 this.clearFlag(FLAG_C);
             }
             else {
@@ -3446,6 +3446,8 @@ public class Z80 implements CPU {
                     case 0x75:  // LD (HL), L
                     case 0x77:  // LD (HL), A
                         this.writeMemory8(Short.toUnsignedLong(this.getRegister16((byte)0x02)), this.getRegister8((byte)(opCode & 0x07)));
+                        this.regPC++;
+                        break;
                         
                     case 0x46:  // LD B, (HL)
                     case 0x4E:  // LD C, (HL)

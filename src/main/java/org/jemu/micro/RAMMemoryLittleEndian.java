@@ -166,10 +166,10 @@ public class RAMMemoryLittleEndian implements Memory {
 
     @Override
     public void setInt(long address, int value) throws MemoryException {
-        int byte1 = (int)value & 0xFF;
-        int byte2 = (((int)value) >> 8) & 0xFF;
-        int byte3 = (((int)value) >> 16) & 0xFF;
-        int byte4 = (((int)value) >> 24) & 0xFF;
+        int byte1 = value & 0xFF;
+        int byte2 = ((value) >> 8) & 0xFF;
+        int byte3 = ((value) >> 16) & 0xFF;
+        int byte4 = ((value) >> 24) & 0xFF;
         
         setByte(address, (byte)byte1);
         setByte(address + 1, (byte)byte2);
@@ -179,14 +179,14 @@ public class RAMMemoryLittleEndian implements Memory {
 
     @Override
     public void setLong(long address, long value) throws MemoryException {
-        long byte1 = (long)value & 0xFF;
-        long byte2 = (((long)value) >> 8) & 0xFF;
-        long byte3 = (((long)value) >> 16) & 0xFF;
-        long byte4 = (((long)value) >> 24) & 0xFF;
-        long byte5 = (((long)value) >> 32) & 0xFF;
-        long byte6 = (((long)value) >> 40) & 0xFF;
-        long byte7 = (((long)value) >> 48) & 0xFF;
-        long byte8 = (((long)value) >> 56) & 0xFF;
+        long byte1 = value & 0xFF;
+        long byte2 = ((value) >> 8) & 0xFF;
+        long byte3 = ((value) >> 16) & 0xFF;
+        long byte4 = ((value) >> 24) & 0xFF;
+        long byte5 = ((value) >> 32) & 0xFF;
+        long byte6 = ((value) >> 40) & 0xFF;
+        long byte7 = ((value) >> 48) & 0xFF;
+        long byte8 = ((value) >> 56) & 0xFF;
         
         setByte(address, (byte)byte1);
         setByte(address + 1, (byte)byte2);

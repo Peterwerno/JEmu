@@ -481,7 +481,7 @@ public class Intel4004 implements CPU {
                 
             case 0x08:  // SBM - Subtract data RAM from memory with carry
                 address = (this.regDataRamBank << 8) | this.regRegisterControl;
-                this.regA += (this.readMemory4(address, false) ^ 0x0F);
+                this.regA = (byte)(this.regA + (this.readMemory4(address, false) ^ 0x0F));
                 if(!this.carry) regA++;
                 this.carry = (this.regA & 0x10) == 0x10;
                 this.regA &= 0x0F;

@@ -1854,8 +1854,8 @@ public class SeikoUC2000Debugger extends SeikoUC2000 implements Debugger {
         String mnem1 = st.nextToken();
         
         try {
-            String className = "org.ansic.micro.SeikoUC2000Debugger$" + mnem1;
-            Class theClass = Class.forName(className);
+            String className = SeikoUC2000Debugger.class.getName() + "$" + mnem1;
+            Class<?> theClass = Class.forName(className);
             Object theObj = theClass.getDeclaredConstructor().newInstance();
             
             Z80Debugger.Mnemonic mnem = (Z80Debugger.Mnemonic)theObj;
@@ -1946,6 +1946,7 @@ public class SeikoUC2000Debugger extends SeikoUC2000 implements Debugger {
                 if((registerValue < 0) || (registerValue > 3))
                     throw new IllegalRegisterValueException("Value " + registerValue + " does not fit in flags register");
                 this.regFlags = (byte)registerValue;
+                break;
                 
             default:
                 if(registerName.length() < 3)

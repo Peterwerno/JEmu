@@ -81,7 +81,7 @@ public class SeikoUC2000 implements CPU, IRQHandler {
         if(set)
             this.regFlags |= flag;
         else
-            this.regFlags &= (0xFF - flag);
+            this.regFlags = (byte)(this.regFlags & (0xFF - flag));
     }
     
     /**
@@ -311,7 +311,7 @@ public class SeikoUC2000 implements CPU, IRQHandler {
         int rd = (opCode & 0x03E0) >> 5;
         int i = (opCode & 0x001E) >> 1;
         
-        this.registers[this.regCurrentBank][rd] += i;
+        this.registers[this.regCurrentBank][rd] = (byte)(this.registers[this.regCurrentBank][rd] + i);
         
         this.setFlag(FLAG_C, (this.registers[this.regCurrentBank][rd] & 0x10) == 0x10);
         this.registers[this.regCurrentBank][rd] &= 0x0F;
@@ -331,7 +331,7 @@ public class SeikoUC2000 implements CPU, IRQHandler {
         int rd = (opCode & 0x03E0) >> 5;
         int i = (opCode & 0x001E) >> 1;
         
-        this.registers[this.regCurrentBank][rd] += i;
+        this.registers[this.regCurrentBank][rd] = (byte)(this.registers[this.regCurrentBank][rd] + i);
         
         if(this.registers[this.regCurrentBank][rd] > 9)
             this.registers[this.regCurrentBank][rd] += 6;
@@ -354,7 +354,7 @@ public class SeikoUC2000 implements CPU, IRQHandler {
         int rd = (opCode & 0x03E0) >> 5;
         int i = (opCode & 0x001F) >> 1;
         
-        this.registers[this.regCurrentBank][rd] -= i;
+        this.registers[this.regCurrentBank][rd] = (byte)(this.registers[this.regCurrentBank][rd] - i);
         
         this.setFlag(FLAG_C, (this.registers[this.regCurrentBank][rd] & 0x10) == 0x10);
         this.registers[this.regCurrentBank][rd] &= 0x0F;
@@ -375,7 +375,7 @@ public class SeikoUC2000 implements CPU, IRQHandler {
         int rd = (opCode & 0x03E0) >> 5;
         int i = (opCode & 0x001F) >> 1;
         
-        this.registers[this.regCurrentBank][rd] -= i;
+        this.registers[this.regCurrentBank][rd] = (byte)(this.registers[this.regCurrentBank][rd] - i);
         
         if(this.registers[this.regCurrentBank][rd] > 9)
             this.registers[this.regCurrentBank][rd] -= 6;
@@ -610,7 +610,7 @@ public class SeikoUC2000 implements CPU, IRQHandler {
         int rd = (opCode & 0x03E0) >> 5;
         int i = (opCode & 0x001E) >> 1;
         
-        this.registers[this.regCurrentBank][rd] &= i;
+        this.registers[this.regCurrentBank][rd] = (byte)(this.registers[this.regCurrentBank][rd] & i);
         this.setFlag(FLAG_Z, this.registers[this.regCurrentBank][rd] == 0);
         
         this.regPC+=2;
@@ -627,7 +627,7 @@ public class SeikoUC2000 implements CPU, IRQHandler {
         int rd = (opCode & 0x03E0) >> 5;
         int i = (opCode & 0x001E) >> 1;
         
-        this.registers[this.regCurrentBank][rd] |= i;
+        this.registers[this.regCurrentBank][rd] = (byte)(this.registers[this.regCurrentBank][rd] | i);
         
         this.regPC+=2;
         return 2;
@@ -643,7 +643,7 @@ public class SeikoUC2000 implements CPU, IRQHandler {
         int rd = (opCode & 0x03E0) >> 5;
         int i = (opCode & 0x001E) >> 1;
         
-        this.registers[this.regCurrentBank][rd] ^= i;
+        this.registers[this.regCurrentBank][rd] = (byte)(this.registers[this.regCurrentBank][rd] ^ i);
         
         this.regPC+=2;
         return 2;
@@ -1435,7 +1435,7 @@ public class SeikoUC2000 implements CPU, IRQHandler {
         //if((offset & 0x0010) == 0x0010) offset |= 0xFFFFFFF0;
         
         if((this.registers[this.regCurrentBank][r] & bitVal) == bitVal) {
-            this.regPC += (offset << 1);
+            this.regPC = (short)(this.regPC + (offset << 1));
         }
         
         this.regPC+=2;
@@ -1457,7 +1457,7 @@ public class SeikoUC2000 implements CPU, IRQHandler {
         //if((offset & 0x0010) == 0x0010) offset |= 0xFFFFFFF0;
         
         if(this.registers[this.regCurrentBank][r] == value) {
-            this.regPC += (offset << 1);
+            this.regPC = (short)(this.regPC + (offset << 1));
         }
         
         this.regPC+=2;

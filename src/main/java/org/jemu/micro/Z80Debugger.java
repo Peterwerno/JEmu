@@ -1492,7 +1492,7 @@ public class Z80Debugger extends Z80 implements Debugger {
             
             // RLC r
             if(isIn(param1, "A,B,C,D,E,H,L"))
-                return new byte[]{(byte)0xCB, (byte)(getRegisterNum8(param1))};
+                return new byte[]{(byte)0xCB, getRegisterNum8(param1)};
             
             // RLC (HL)
             if(param1.equals("(HL)"))
@@ -3307,6 +3307,7 @@ public class Z80Debugger extends Z80 implements Debugger {
                 catch (OpCodeException ex) {
                     throw new IllegalRegisterException("Error setting register BC");
                 }
+                break;
                 
             case "DE":
                 checkValueSize(registerValue, 16);
@@ -3314,8 +3315,9 @@ public class Z80Debugger extends Z80 implements Debugger {
                     this.setRegister16((byte)0x01, (short)registerValue);
                 }
                 catch (OpCodeException ex) {
-                    throw new IllegalRegisterException("Error setting register BC");
+                    throw new IllegalRegisterException("Error setting register DE");
                 }
+                break;
                 
             case "HL":
                 checkValueSize(registerValue, 16);
@@ -3323,8 +3325,9 @@ public class Z80Debugger extends Z80 implements Debugger {
                     this.setRegister16((byte)0x02, (short)registerValue);
                 }
                 catch (OpCodeException ex) {
-                    throw new IllegalRegisterException("Error setting register BC");
+                    throw new IllegalRegisterException("Error setting register HL");
                 }
+                break;
                 
             default:
                 throw new IllegalRegisterException("Register " + registerName + " does not exist");
@@ -4703,8 +4706,8 @@ public class Z80Debugger extends Z80 implements Debugger {
         String mnem1 = st.nextToken();
         
         try {
-            String className = "org.ansic.micro.Z80Debugger$" + mnem1;
-            Class theClass = Class.forName(className);
+            String className = Z80Debugger.class.getName() + "$" + mnem1;
+            Class<?> theClass = Class.forName(className);
             Object theObj = theClass.getDeclaredConstructor().newInstance();
             
             Mnemonic mnem = (Mnemonic)theObj;

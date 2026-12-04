@@ -45,7 +45,8 @@
                 <version>3.14.0</version>
                 <configuration>
                     <compilerArgs>
-                        <arg>-Xlint:all</arg>
+                        <!-- serial/this-escape: Swing classes and exceptions are never serialized -->
+                        <arg>-Xlint:all,-serial,-this-escape</arg>
                     </compilerArgs>
                 </configuration>
             </plugin>
