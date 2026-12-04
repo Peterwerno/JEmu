@@ -56,8 +56,14 @@ public class UC2000Viewer {
     private static final int MCYCLES_PER_SECOND = SeikoUC2000Hardware.MAIN_FREQ / 8;
     private static final int FPS = 60;
 
+    /** Distance between two dots in screen pixels; a dot covers 80% of it. */
     private static final int DOT = 10;
-    private static final int GAP = 1;
+    private static final int DOT_SIZE = DOT * 8 / 10;
+    /** Characters are drawn in cells of 6x8 dots: one empty dot between characters and rows. */
+    private static final int CELL_X = UC2000Charset.WIDTH + 1;
+    private static final int CELL_Y = UC2000Charset.HEIGHT + 1;
+    private static final int LCD_WIDTH = (UC2000LcdController.CHAR_COUNT_X * CELL_X - 1) * DOT;
+    private static final int LCD_HEIGHT = (UC2000LcdController.CHAR_COUNT_Y * CELL_Y - 1) * DOT;
     private static final Color GLASS = new Color(0xC8, 0xD4, 0xB0);
 
     private final SeikoUC2000Hardware cpu;
@@ -138,25 +144,26 @@ public class UC2000Viewer {
         private static final long serialVersionUID = 1L;
 
         LcdPanel() {
-            setPreferredSize(new Dimension(UC2000LcdController.WIDTH * DOT + 40,
-                    UC2000LcdController.HEIGHT * DOT + 40));
+            setPreferredSize(new Dimension(LCD_WIDTH + 40, LCD_HEIGHT + 40));
             setBackground(Color.DARK_GRAY);
         }
 
         @Override
         protected void paintComponent(Graphics g) {
             super.paintComponent(g);
-            int ox = (getWidth() - UC2000LcdController.WIDTH * DOT) / 2;
-            int oy = (getHeight() - UC2000LcdController.HEIGHT * DOT) / 2;
+            int ox = (getWidth() - LCD_WIDTH) / 2;
+            int oy = (getHeight() - LCD_HEIGHT) / 2;
             g.setColor(GLASS);
-            g.fillRect(ox - 6, oy - 6, UC2000LcdController.WIDTH * DOT + 12, UC2000LcdController.HEIGHT * DOT + 12);
+            g.fillRect(ox - 8, oy - 8, LCD_WIDTH + 16, LCD_HEIGHT + 16);
             for (int y = 0; y < UC2000LcdController.HEIGHT; y++) {
+                int py = oy + ((y / UC2000Charset.HEIGHT) * CELL_Y + y % UC2000Charset.HEIGHT) * DOT;
                 for (int x = 0; x < UC2000LcdController.WIDTH; x++) {
                     double o = UC2000Viewer.this.lcd.getPixelOpacity(x, y);
                     if (o <= 0) continue;
+                    int px = ox + ((x / UC2000Charset.WIDTH) * CELL_X + x % UC2000Charset.WIDTH) * DOT;
                     g.setColor(new Color((int)(GLASS.getRed() * (1 - o)), (int)(GLASS.getGreen() * (1 - o)),
                             (int)(GLASS.getBlue() * (1 - o))));
-                    g.fillRect(ox + x * DOT, oy + y * DOT, DOT - GAP, DOT - GAP);
+                    g.fillRect(px, py, DOT_SIZE, DOT_SIZE);
                 }
             }
         }
