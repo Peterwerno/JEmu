@@ -7,11 +7,12 @@ The project is built with Maven and targets Java 26.
 
 ```
 mvn package                 # compile and build target/jemu-0.2.0-SNAPSHOT.jar
-mvn exec:java               # start the Seiko UC-2000 debugger GUI
+mvn exec:java               # start the Seiko UC-2000 emulator (needs UC2000.rom)
 ```
 
 In NetBeans (or any other IDE with Maven support) simply open the folder
-containing `pom.xml` as a project; *Run Project* starts `org.jemu.micro.DebuggerGUI`.
+containing `pom.xml` as a project; *Run Project* starts `org.jemu.micro.UC2000Viewer`; the old
+debugger GUI is `org.jemu.micro.DebuggerGUI`.
 
 The original NetBeans 8 / Ant project files were removed in favour of the Maven build;
 they are still available in the Git history.

@@ -24,7 +24,7 @@
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <maven.compiler.release>26</maven.compiler.release>
         <!-- Main class used by NetBeans "Run Project" and by mvn exec:java -->
-        <exec.mainClass>org.jemu.micro.DebuggerGUI</exec.mainClass>
+        <exec.mainClass>org.jemu.micro.UC2000Viewer</exec.mainClass>
         <junit.version>5.12.2</junit.version>
     </properties>
 
