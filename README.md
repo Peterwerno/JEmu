@@ -25,5 +25,10 @@ firmware ROM. The ROM image is not part of this repository. Copy `UC2000.rom`
 (`assets/UC2000.rom`) to `src/main/resources/UC2000.rom`; without it the
 firmware test is skipped.
 
+Run `org.jemu.micro.UC2000Viewer` (default for *Run Project*). Keys: 1/Left = SET,
+2/M = MODE, 3/Space = TRANSMIT, 4/Right = SELECT. Applications are uploaded
+through the emulated TRANSMIT interface (menu *Application*); afterwards they
+appear in the MODE cycle and are started with SELECT.
+
 The hardware emulation is a port of Emulator2000 by azya52 (CC0); see also the
 [UC-2000 reverse engineering project](https://github.com/azya52/seiko).

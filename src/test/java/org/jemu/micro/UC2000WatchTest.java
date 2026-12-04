@@ -1,0 +1,147 @@
+/*
+ * Copyright (C) 2026 Peter Werno
+ *
+ * This library is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation; either
+ * version 2.1 of the License, or (at your option) any later version.
+ *
+ * This library is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public
+ * License along with this library; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston,
+ * MA 02110-1301  USA
+ */
+package org.jemu.micro;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.List;
+
+import org.junit.jupiter.api.Test;
+
+/**
+ * Tests for {@link UC2000Watch}: uploading applications through the
+ * emulated TRANSMIT interface. Requires UC2000.rom (skipped otherwise).
+ */
+class UC2000WatchTest {
+
+    /** {resource, text shown in the MODE cycle after the upload} */
+    private static final String[][] APPS = {
+        {"/tetris.bin", "TETRIS"},
+        {"/race.bin", "RACE"},
+        {"/card.bin", "30 CARDS"},
+        {"/hit.bin", "HIT GAME"},
+        {"/amida.bin", "AMIDA KUJI"},
+        {"/sched.bin", "* 1- 1 SUN"},
+    };
+
+    private UC2000Watch watch() throws IOException {
+        UC2000Watch watch = UC2000Watch.fromClasspath(null);
+        assumeTrue(watch != null, "UC2000.rom not available - skipping");
+        return watch;
+    }
+
+    private static byte[] resource(String name) throws IOException {
+        try (InputStream in = UC2000WatchTest.class.getResourceAsStream(name)) {
+            return in.readAllBytes();
+        }
+    }
+
+    private static void press(UC2000Watch watch, int key) {
+        watch.pressKey(key);
+        watch.runSeconds(0.1);
+        watch.releaseKey(key);
+        watch.runSeconds(1);
+    }
+
+    private static void finishUpload(UC2000Watch watch) {
+        while (watch.isBusy()) {
+            watch.step();
+        }
+        watch.runSeconds(1);
+    }
+
+    @Test
+    void uploadedApplicationsAppearAndStart() throws IOException {
+        for (String[] app : APPS) {
+            UC2000Watch watch = watch();
+            List<String> status = new ArrayList<>();
+            watch.setStatusListener(status::add);
+            watch.runSeconds(2);
+
+            byte[] image = resource(app[0]);
+            watch.upload(image, app[0]);
+            finishUpload(watch);
+
+            for (int i = 0; i < image.length; i++) {
+                assertEquals(image[i] & 0xFF, watch.getMemory().readByte(0x1800 + i), app[0] + " byte " + i);
+            }
+            assertTrue(status.get(status.size() - 1).contains("uploaded"));
+
+            press(watch, SeikoUC2000Hardware.KEY_MODE);
+            assertTrue(watch.getLcd().getText().contains(app[1]),
+                    app[0] + ": expected '" + app[1] + "' but display shows\n" + watch.getLcd().getText());
+
+            press(watch, SeikoUC2000Hardware.KEY_RIGHT);
+            boolean runsApplication = false;
+            long end = watch.getMachineCycles() + UC2000Watch.MCYCLES_PER_SECOND;
+            while (watch.getMachineCycles() < end) {
+                watch.step();
+                runsApplication |= watch.getCpu().getPC() >= 0xC00;   // RAM starts at word 0xC00
+            }
+            assertTrue(runsApplication, app[0] + " did not start");
+        }
+    }
+
+    @Test
+    void withoutApplicationCommandDataIsMemo() throws IOException {
+        // sanity check of the protocol: an upload is shown as application only
+        // because of the 0x11 0x18 command, otherwise MODE shows MEMO
+        UC2000Watch watch = watch();
+        watch.runSeconds(2);
+        press(watch, SeikoUC2000Hardware.KEY_MODE);
+        assertTrue(watch.getLcd().getText().contains("MEMO"));
+    }
+
+    @Test
+    void uploadWorksFromOtherModes() throws IOException {
+        UC2000Watch watch = watch();
+        List<String> status = new ArrayList<>();
+        watch.setStatusListener(status::add);
+        watch.runSeconds(2);
+        press(watch, SeikoUC2000Hardware.KEY_MODE);
+        press(watch, SeikoUC2000Hardware.KEY_MODE);
+        press(watch, SeikoUC2000Hardware.KEY_MODE);       // alarm setting
+        watch.upload(resource("/tetris.bin"), "tetris");
+        finishUpload(watch);
+        assertTrue(status.get(status.size() - 1).contains("uploaded"), String.join(" / ", status));
+    }
+
+    @Test
+    void uploadIsAbortedWhileApplicationRuns() throws IOException {
+        UC2000Watch watch = watch();
+        List<String> status = new ArrayList<>();
+        watch.setStatusListener(status::add);
+        watch.runSeconds(2);
+        byte[] hit = resource("/hit.bin");
+        watch.upload(hit, "hit");
+        finishUpload(watch);
+        press(watch, SeikoUC2000Hardware.KEY_MODE);       // HIT GAME
+        press(watch, SeikoUC2000Hardware.KEY_RIGHT);      // start
+        press(watch, SeikoUC2000Hardware.KEY_RIGHT);      // READY? -> play
+        status.clear();
+        watch.upload(hit, "hit");
+        finishUpload(watch);
+        assertTrue(status.get(status.size() - 1).contains("failed"), String.join(" / ", status));
+    }
+}

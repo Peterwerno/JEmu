@@ -28,20 +28,30 @@ import java.awt.KeyboardFocusManager;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.io.File;
+import java.io.IOException;
 import java.io.InputStream;
+import java.nio.file.Files;
 
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
+import javax.swing.JFileChooser;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
+import javax.swing.JMenu;
+import javax.swing.JMenuBar;
+import javax.swing.JMenuItem;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
 import javax.swing.Timer;
+import javax.swing.filechooser.FileNameExtensionFilter;
 
 /**
- * Simple preview window for the low-level UC-2000 emulation: shows the LCD,
- * offers the four watch buttons and runs the firmware in real time.
+ * Window for the low-level UC-2000 emulation: shows the LCD, offers the four
+ * watch buttons, plays the sounds and runs the firmware in real time.
+ * Applications are uploaded through the emulated TRANSMIT interface (menu
+ * "Application"); during an upload the emulation runs faster.
  *
  * Keyboard: 1 / Left = left button (SET), 2 / M = MODE,
  * 3 / Space = TRANSMIT, 4 / Right = right button (SELECT).
@@ -52,9 +62,19 @@ import javax.swing.Timer;
  */
 public class UC2000Viewer {
 
-    /** Machine cycles per second: 32768 Hz main clock, 8 clocks per machine cycle. */
-    private static final int MCYCLES_PER_SECOND = SeikoUC2000Hardware.MAIN_FREQ / 8;
+    private static final int MCYCLES_PER_SECOND = UC2000Watch.MCYCLES_PER_SECOND;
     private static final int FPS = 60;
+    private static final int UPLOAD_SPEED = 25;
+
+    /** Applications delivered as resources: {menu label, resource}. */
+    private static final String[][] BUILTIN_APPS = {
+        {"Tetris", "/tetris.bin"},
+        {"Race", "/race.bin"},
+        {"Card", "/card.bin"},
+        {"Hit", "/hit.bin"},
+        {"Amida", "/amida.bin"},
+        {"Schedule", "/sched.bin"},
+    };
 
     /** Distance between two dots in screen pixels; a dot covers 80% of it. */
     private static final int DOT = 10;
@@ -66,22 +86,26 @@ public class UC2000Viewer {
     private static final int LCD_HEIGHT = (UC2000LcdController.CHAR_COUNT_Y * CELL_Y - 1) * DOT;
     private static final Color GLASS = new Color(0xC8, 0xD4, 0xB0);
 
-    private final SeikoUC2000Hardware cpu;
+    private final UC2000Watch watch;
     private final UC2000LcdController lcd;
     private final LcdPanel panel = new LcdPanel();
     private final JLabel status = new JLabel(" ");
+    private JFrame frame;
 
-    private long startNanos;
-    private long emulatedMcycles;
+    private long lastNanos;
+    private double targetMcycles;
+    private String message = "";
 
-    public UC2000Viewer(SeikoUC2000Hardware cpu, UC2000LcdController lcd) {
-        this.cpu = cpu;
-        this.lcd = lcd;
+    public UC2000Viewer(UC2000Watch watch) {
+        this.watch = watch;
+        this.lcd = watch.getLcd();
+        watch.setStatusListener(s -> this.message = s);
     }
 
     private void show() {
-        JFrame frame = new JFrame("JEmu - Seiko UC-2000");
-        frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+        this.frame = new JFrame("JEmu - Seiko UC-2000");
+        this.frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+        this.frame.setJMenuBar(menu());
 
         JPanel buttons = new JPanel(new FlowLayout());
         buttons.add(keyButton("SET (1)", SeikoUC2000Hardware.KEY_LEFT));
@@ -91,21 +115,79 @@ public class UC2000Viewer {
 
         this.status.setBorder(BorderFactory.createEmptyBorder(2, 8, 4, 8));
 
-        frame.getContentPane().setBackground(Color.DARK_GRAY);
-        frame.add(this.panel, BorderLayout.CENTER);
+        this.frame.getContentPane().setBackground(Color.DARK_GRAY);
+        this.frame.add(this.panel, BorderLayout.CENTER);
         JPanel south = new JPanel(new BorderLayout());
         south.add(buttons, BorderLayout.CENTER);
         south.add(this.status, BorderLayout.SOUTH);
-        frame.add(south, BorderLayout.SOUTH);
+        this.frame.add(south, BorderLayout.SOUTH);
 
         KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher(new Keys());
 
-        frame.pack();
-        frame.setLocationRelativeTo(null);
-        frame.setVisible(true);
+        this.frame.pack();
+        this.frame.setLocationRelativeTo(null);
+        this.frame.setVisible(true);
 
-        this.startNanos = System.nanoTime();
+        this.lastNanos = System.nanoTime();
+        this.targetMcycles = this.watch.getMachineCycles();
         new Timer(1000 / FPS, e -> tick()).start();
+    }
+
+    private JMenuBar menu() {
+        JMenu apps = new JMenu("Application");
+        for (String[] app : BUILTIN_APPS) {
+            JMenuItem item = new JMenuItem("Upload " + app[0]);
+            item.addActionListener(e -> uploadResource(app[0], app[1]));
+            apps.add(item);
+        }
+        apps.addSeparator();
+        JMenuItem fromFile = new JMenuItem("Upload from file...");
+        fromFile.addActionListener(e -> uploadFile());
+        apps.add(fromFile);
+
+        JMenuBar bar = new JMenuBar();
+        bar.add(apps);
+        return bar;
+    }
+
+    private void uploadResource(String name, String resource) {
+        try (InputStream in = UC2000Viewer.class.getResourceAsStream(resource)) {
+            if (in == null) {
+                this.message = name + " not found (" + resource + ")";
+                return;
+            }
+            startUpload(in.readAllBytes(), name);
+        }
+        catch (IOException ex) {
+            this.message = "Cannot read " + resource + ": " + ex.getMessage();
+        }
+    }
+
+    private void uploadFile() {
+        JFileChooser chooser = new JFileChooser();
+        chooser.setFileFilter(new FileNameExtensionFilter("UC-2000 applications (*.bin, *.ram)", "bin", "ram"));
+        if (chooser.showOpenDialog(this.frame) != JFileChooser.APPROVE_OPTION) {
+            return;
+        }
+        File file = chooser.getSelectedFile();
+        try {
+            startUpload(Files.readAllBytes(file.toPath()), file.getName());
+        }
+        catch (IOException ex) {
+            this.message = "Cannot read " + file + ": " + ex.getMessage();
+        }
+    }
+
+    private void startUpload(byte[] image, String name) {
+        if (this.watch.isBusy()) {
+            this.message = "Please wait - an upload is in progress";
+            return;
+        }
+        if (image.length > UC2000Memory.EXTERNAL_SIZE) {
+            this.message = name + " is too large (" + image.length + " bytes, max. 2048)";
+            return;
+        }
+        this.watch.upload(image, name);
     }
 
     private JButton keyButton(String label, int key) {
@@ -114,29 +196,29 @@ public class UC2000Viewer {
         button.addMouseListener(new MouseAdapter() {
             @Override
             public void mousePressed(MouseEvent e) {
-                UC2000Viewer.this.cpu.pressKey(key);
+                UC2000Viewer.this.watch.pressKey(key);
             }
 
             @Override
             public void mouseReleased(MouseEvent e) {
-                UC2000Viewer.this.cpu.releaseKey(key);
+                UC2000Viewer.this.watch.releaseKey(key);
             }
         });
         return button;
     }
 
-    /** Runs the emulation up to the current real time and repaints. */
+    /** Runs the emulation up to the current (real) time and repaints. */
     private void tick() {
-        long target = (System.nanoTime() - this.startNanos) * MCYCLES_PER_SECOND / 1_000_000_000L;
-        if (target - this.emulatedMcycles > MCYCLES_PER_SECOND) {
-            // we fell far behind (e.g. window was suspended): skip ahead
-            this.emulatedMcycles = target - MCYCLES_PER_SECOND / FPS;
-        }
-        while (this.emulatedMcycles < target) {
-            this.emulatedMcycles += this.cpu.runNextOpCode();
-        }
-        this.status.setText(String.format("PC %03X   emulated time %.1f s",
-                this.cpu.getPC(), this.cpu.getMachineCycles() / (double)MCYCLES_PER_SECOND));
+        long now = System.nanoTime();
+        double elapsed = Math.min((now - this.lastNanos) / 1e9, 0.25);   // at most 1/4 s per frame
+        this.lastNanos = now;
+        int speed = this.watch.isBusy() ? UPLOAD_SPEED : 1;
+        this.targetMcycles = Math.max(this.targetMcycles, this.watch.getMachineCycles())
+                + elapsed * MCYCLES_PER_SECOND * speed;
+        this.watch.runUntil((long)this.targetMcycles);
+
+        this.status.setText(String.format("PC %03X   %s%s", this.watch.getCpu().getPC(),
+                speed > 1 ? "(fast) " : "", this.message));
         this.panel.repaint();
     }
 
@@ -175,6 +257,9 @@ public class UC2000Viewer {
 
         @Override
         public boolean dispatchKeyEvent(KeyEvent e) {
+            if (UC2000Viewer.this.frame == null || !UC2000Viewer.this.frame.isFocused()) {
+                return false;
+            }
             int key;
             switch (e.getKeyCode()) {
                 case KeyEvent.VK_1: case KeyEvent.VK_LEFT:  key = SeikoUC2000Hardware.KEY_LEFT; break;
@@ -185,29 +270,24 @@ public class UC2000Viewer {
             }
             if (e.getID() == KeyEvent.KEY_PRESSED && !this.held[key]) {
                 this.held[key] = true;
-                UC2000Viewer.this.cpu.pressKey(key);
+                UC2000Viewer.this.watch.pressKey(key);
             }
             else if (e.getID() == KeyEvent.KEY_RELEASED) {
                 this.held[key] = false;
-                UC2000Viewer.this.cpu.releaseKey(key);
+                UC2000Viewer.this.watch.releaseKey(key);
             }
             return true;
         }
     }
 
     public static void main(String[] args) throws Exception {
-        UC2000Memory memory = new UC2000Memory();
-        try (InputStream rom = UC2000Viewer.class.getResourceAsStream("/UC2000.rom")) {
-            if (rom == null) {
-                JOptionPane.showMessageDialog(null,
-                        "UC2000.rom not found.\nPlease copy it to src/main/resources (see README).",
-                        "JEmu", JOptionPane.ERROR_MESSAGE);
-                return;
-            }
-            memory.setInternal(rom);
+        UC2000Watch watch = UC2000Watch.fromClasspath(new UC2000SoundBeeper());
+        if (watch == null) {
+            JOptionPane.showMessageDialog(null,
+                    "UC2000.rom not found.\nPlease copy it to src/main/resources (see README).",
+                    "JEmu", JOptionPane.ERROR_MESSAGE);
+            return;
         }
-        UC2000LcdController lcd = new UC2000LcdController();
-        SeikoUC2000Hardware cpu = new SeikoUC2000Hardware(memory, lcd, null, null);
-        SwingUtilities.invokeLater(() -> new UC2000Viewer(cpu, lcd).show());
+        SwingUtilities.invokeLater(() -> new UC2000Viewer(watch).show());
     }
 }
