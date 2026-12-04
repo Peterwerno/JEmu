@@ -28,7 +28,6 @@ target/
 # NetBeans
 nbproject/private/
 nb-configuration.xml
-nbactions.xml
 
 # macOS
 .DS_Store
