@@ -80,7 +80,7 @@
     ##define btnMode 3
 
     ##define CHR_COVER 0x23
-    ##define CHR_FLAG 0x21
+    ##define CHR_FLAG 0x99
     ##define CHR_MINE 0x2A
     ##define CHR_BOOM 0x9E
     ##define CHR_EMPTY 0x20
