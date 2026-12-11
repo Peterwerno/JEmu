@@ -76,6 +76,8 @@ public class UC2000Viewer {
         {"Amida", "/amida.bin"},
         {"Schedule", "/sched.bin"},
         null,
+        // own development, source in apps/invaders
+        {"Space Invaders", "/invaders.bin"},
         // homebrew by azya52, https://github.com/azya52/seiko/tree/master/apps
         {"The Platformer", "/platformer.bin"},
         {"Watch faces (FacePack: SELECT+MODE changes face)", "/facepack.bin"},

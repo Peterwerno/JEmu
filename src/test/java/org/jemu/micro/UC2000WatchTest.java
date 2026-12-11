@@ -44,6 +44,7 @@ class UC2000WatchTest {
         {"/amida.bin", "AMIDA KUJI"},
         {"/sched.bin", "* 1- 1 SUN"},
         {"/platformer.bin", "START"},
+        {"/invaders.bin", "INVADERS"},
     };
 
     private UC2000Watch watch() throws IOException {
@@ -202,5 +203,48 @@ class UC2000WatchTest {
         finishUpload(watch);
         assertEquals(initial - 2, watch.getLcd().getContrast());
         assertTrue(watch.getLcd().getText().contains("SUNDAY"), "back to the time display expected");
+    }
+
+    @Test
+    void spaceInvadersPlays() throws IOException {
+        UC2000Watch watch = watch();
+        watch.runSeconds(2);
+        watch.upload(resource("/invaders.bin"), "invaders");
+        finishUpload(watch);
+        press(watch, SeikoUC2000Hardware.KEY_MODE);
+        assertTrue(watch.getLcd().getText().contains("SPACE"), watch.getLcd().getText());
+        press(watch, SeikoUC2000Hardware.KEY_RIGHT);
+        assertTrue(watch.getLcd().getText().contains("WAVE 1"), watch.getLcd().getText());
+
+        // play: keep the cannon under the next invader and fire
+        SeikoUC2000Hardware cpu = watch.getCpu();
+        boolean scored = false;
+        long end = watch.getMachineCycles() + 20L * UC2000Watch.MCYCLES_PER_SECOND;
+        while (watch.getMachineCycles() < end && !scored) {
+            watch.runSeconds(1 / 16.0);
+            int formX = cpu.getGR(3, 10);
+            int alive = cpu.getGR(3, 8) | cpu.getGR(3, 9);
+            int playerX = cpu.getGR(3, 16);
+            int target = -1;
+            for (int k = 0; k < 4 && target < 0; k++) {
+                if ((alive >> k & 1) != 0) target = formX + 2 * k;
+            }
+            watch.releaseKey(SeikoUC2000Hardware.KEY_LEFT);
+            watch.releaseKey(SeikoUC2000Hardware.KEY_RIGHT);
+            watch.releaseKey(SeikoUC2000Hardware.KEY_TRANSMIT);
+            if (target < playerX) watch.pressKey(SeikoUC2000Hardware.KEY_LEFT);
+            else if (target > playerX) watch.pressKey(SeikoUC2000Hardware.KEY_RIGHT);
+            else watch.pressKey(SeikoUC2000Hardware.KEY_TRANSMIT);
+            scored = cpu.getGR(3, 24) > 0;      // score (in tens)
+        }
+        assertTrue(scored, "no invader hit within 20 seconds");
+
+        // MODE leaves the game and returns to the watch modes
+        watch.releaseKey(SeikoUC2000Hardware.KEY_LEFT);
+        watch.releaseKey(SeikoUC2000Hardware.KEY_RIGHT);
+        watch.releaseKey(SeikoUC2000Hardware.KEY_TRANSMIT);
+        watch.runSeconds(0.2);
+        press(watch, SeikoUC2000Hardware.KEY_MODE);
+        assertTrue(watch.getLcd().getText().contains("ALARM"), watch.getLcd().getText());
     }
 }

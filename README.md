@@ -31,6 +31,9 @@ CNT key of the UC-2200 keyboard). Applications are uploaded
 through the emulated TRANSMIT interface (menu *Application*); afterwards they
 appear in the MODE cycle and are started with SELECT.
 
+Own applications are in [apps](apps) - currently **Space Invaders**
+(SET/SELECT move, TRANSMIT fires, MODE exits); see apps/README.md for building.
+
 Built-in applications: the original Seiko applications (Tetris is azya52's
 homebrew) plus the homebrew programs *The Platformer*, *FacePack* (watch faces,
 SELECT+MODE switches the face) and the graphic mode demo by azya52 from
