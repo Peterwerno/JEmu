@@ -7,6 +7,7 @@ Own applications for the Seiko UC-2000, written in UC-2000 assembler.
 | [invaders](invaders/invaders.asm) | Space Invaders in text mode: SET/SELECT move, TRANSMIT fires, MODE exits |
 | [mines](mines/mines.asm) | Minensuche (Minesweeper) in text mode, 10x4 cells, 4-8 mines: SET = right, SELECT = down, TRANSMIT = uncover, TRANSMIT held = flag, MODE exits |
 | [connect4](connect4/connect4.asm) | Vier gewinnt (Connect Four) in graphic mode, two players or against the watch: SET/SELECT move, TRANSMIT drops, MODE exits |
+| [ships](ships/ships.asm) | Schiffe versenken (Battleship) in graphic mode against the watch, both 8x8 seas at once (cells of 2x3 pixels), fleet 4/3/2/2: SET = right, SELECT = down, TRANSMIT = fire, MODE exits |
 
 ## Building
 
@@ -23,7 +24,8 @@ cp invaders.bin src/main/resources/invaders.bin
 
 Note: axasm passes instruction arguments unparenthesized into C macros, so
 write expressions in full parentheses (`ldi a2, ((BOARD >> 8) & 0x0F)`), and
-put comments of `##define` lines on a separate line.
+put comments of `##define` lines on a separate line. axasm drops the last byte
+of the output file, so end the source with a dummy `ds "  "`.
 
 The application then appears in the viewer menu *Application*. Instruction set
 and firmware details: https://github.com/azya52/seiko/wiki
@@ -38,8 +40,12 @@ from SR7 (pressed) / SR8 (held), time their frames with SR14 (1/16 s) and leave
 with `jmp 0x243` when MODE is pressed (without clearing SR7 first, so the
 firmware sees the MODE press).
 
-Graphic mode (Vier gewinnt): keep a framebuffer of 31 lines x 10 bytes in RAM
+Graphic mode (Vier gewinnt, Schiffe versenken): keep a framebuffer of 31 lines x 10 bytes in RAM
 (5 pixels per byte, bit 0 = left; lines 0-15 upper half top to bottom, lines
 16-30 lower half bottom to top with mirrored byte order) and copy it to the LCD
 with azya52's graphic mode loop only when something changed. Auto redraw has to
 stay disabled, otherwise the text mode redraw overwrites the picture.
+
+The CPU is slow (4096 machine cycles per second): redrawing the whole screen
+from the game state takes Schiffe versenken about 2.5 seconds, so it updates
+only the cells that changed and shows a text while the fleets are placed.

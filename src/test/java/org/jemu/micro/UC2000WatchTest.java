@@ -47,6 +47,7 @@ class UC2000WatchTest {
         {"/invaders.bin", "INVADERS"},
         {"/connect4.bin", "GEWINNT"},
         {"/mines.bin", "MINENSUCHE"},
+        {"/ships.bin", "SCHIFFE"},
     };
 
     private UC2000Watch watch() throws IOException {
@@ -421,5 +422,81 @@ class UC2000WatchTest {
         }
         watch.runSeconds(5);
         assertTrue(watch.getLcd().getText().contains("VERLOREN"), watch.getLcd().getText());
+    }
+
+    /** Schiffe versenken: cell of the own (grid 0) or the watch's (grid 1) sea. */
+    private static int shipsCell(UC2000Watch watch, int grid, int row, int col) {
+        return watch.getMemory().readByte(0x1800 + (grid == 0 ? 0x780 : 0x7C0) + row * 8 + col);
+    }
+
+    private UC2000Watch startShips() throws IOException {
+        UC2000Watch watch = watch();
+        watch.runSeconds(2);
+        watch.upload(resource("/ships.bin"), "ships");
+        finishUpload(watch);
+        press(watch, SeikoUC2000Hardware.KEY_MODE);       // title
+        press(watch, SeikoUC2000Hardware.KEY_RIGHT);      // start
+        watch.runSeconds(4);                              // place the fleets, draw both seas
+        return watch;
+    }
+
+    @Test
+    void battleshipFleetsArePlacedCorrectly() throws IOException {
+        UC2000Watch watch = startShips();
+        for (int grid = 0; grid < 2; grid++) {
+            int[] lengths = {0, 4, 3, 2, 2};
+            for (int ship = 1; ship <= 4; ship++) {
+                int minR = 8, maxR = -1, minC = 8, maxC = -1, cells = 0;
+                for (int r = 0; r < 8; r++) {
+                    for (int c = 0; c < 8; c++) {
+                        int cell = shipsCell(watch, grid, r, c);
+                        assertEquals(0, cell >> 4, "nothing shot yet");
+                        if ((cell & 0x0F) == ship) {
+                            cells++;
+                            minR = Math.min(minR, r);
+                            maxR = Math.max(maxR, r);
+                            minC = Math.min(minC, c);
+                            maxC = Math.max(maxC, c);
+                        }
+                    }
+                }
+                assertEquals(lengths[ship], cells, "ship " + ship + " in sea " + grid);
+                assertTrue((minR == maxR && maxC - minC + 1 == cells) || (minC == maxC && maxR - minR + 1 == cells),
+                        "ship " + ship + " is a straight line");
+            }
+        }
+    }
+
+    @Test
+    void battleshipPlayerWinsAndWatchShoots() throws IOException {
+        UC2000Watch watch = startShips();
+        SeikoUC2000Hardware cpu = watch.getCpu();
+        int shots = 0;
+        for (int r = 0; r < 8; r++) {
+            for (int c = 0; c < 8; c++) {
+                if ((shipsCell(watch, 1, r, c) & 0x0F) == 0) {
+                    continue;
+                }
+                while (cpu.getGR(3, 23) != c) {
+                    press(watch, SeikoUC2000Hardware.KEY_LEFT, 0.3);
+                }
+                while (cpu.getGR(3, 22) != r) {
+                    press(watch, SeikoUC2000Hardware.KEY_RIGHT, 0.3);
+                }
+                press(watch, SeikoUC2000Hardware.KEY_TRANSMIT, 3);
+                shots++;
+                assertEquals(1, shipsCell(watch, 1, r, c) >> 4, "shot registered");
+            }
+        }
+        watch.runSeconds(6);
+        assertTrue(watch.getLcd().getText().contains("GEWONNEN"), watch.getLcd().getText());
+        assertTrue(watch.getLcd().getText().contains("11"), watch.getLcd().getText());
+        int watchShots = 0;
+        for (int r = 0; r < 8; r++) {
+            for (int c = 0; c < 8; c++) {
+                watchShots += shipsCell(watch, 0, r, c) >> 4;
+            }
+        }
+        assertEquals(shots - 1, watchShots, "the watch answered every shot but the last");
     }
 }
