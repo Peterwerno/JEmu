@@ -5,6 +5,7 @@ Own applications for the Seiko UC-2000, written in UC-2000 assembler.
 | App | Description |
 |-----|-------------|
 | [invaders](invaders/invaders.asm) | Space Invaders in text mode: SET/SELECT move, TRANSMIT fires, MODE exits |
+| [mines](mines/mines.asm) | Minensuche (Minesweeper) in text mode, 10x4 cells, 4-8 mines: SET = right, SELECT = down, TRANSMIT = uncover, TRANSMIT held = flag, MODE exits |
 | [connect4](connect4/connect4.asm) | Vier gewinnt (Connect Four) in graphic mode, two players or against the watch: SET/SELECT move, TRANSMIT drops, MODE exits |
 
 ## Building

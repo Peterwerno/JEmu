@@ -33,7 +33,8 @@ appear in the MODE cycle and are started with SELECT.
 
 Own applications are in [apps](apps) - currently **Space Invaders**
 (SET/SELECT move, TRANSMIT fires, MODE exits) and **Vier gewinnt** (graphic
-mode, against the watch or two players); see apps/README.md for building.
+mode, against the watch or two players) and **Minensuche** (Minesweeper); see
+apps/README.md for building.
 
 Built-in applications: the original Seiko applications (Tetris is azya52's
 homebrew) plus the homebrew programs *The Platformer*, *FacePack* (watch faces,

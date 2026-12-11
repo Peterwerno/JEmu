@@ -46,6 +46,7 @@ class UC2000WatchTest {
         {"/platformer.bin", "START"},
         {"/invaders.bin", "INVADERS"},
         {"/connect4.bin", "GEWINNT"},
+        {"/mines.bin", "MINENSUCHE"},
     };
 
     private UC2000Watch watch() throws IOException {
@@ -309,5 +310,116 @@ class UC2000WatchTest {
         if (connect4Cell(watch, 5, 3) == 1 && connect4Cell(watch, 4, 3) == 1 && connect4Cell(watch, 3, 3) == 1) {
             assertEquals(2, connect4Cell(watch, 2, 3), "watch blocks the vertical four");
         }
+    }
+
+    /** Minensuche: content (low nibble) and state (high nibble) of a cell. */
+    private static int minesCell(UC2000Watch watch, int row, int col) {
+        return watch.getMemory().readByte(0x1800 + 0x700 + (row + 1) * 16 + col + 1);
+    }
+
+    private static void minesMoveTo(UC2000Watch watch, int col, int row) {
+        SeikoUC2000Hardware cpu = watch.getCpu();
+        while (cpu.getGR(3, 16) != col) {
+            press(watch, SeikoUC2000Hardware.KEY_LEFT, 0.15);
+        }
+        while (cpu.getGR(3, 17) != row) {
+            press(watch, SeikoUC2000Hardware.KEY_RIGHT, 0.15);
+        }
+    }
+
+    private static void press(UC2000Watch watch, int key, double after) {
+        watch.pressKey(key);
+        watch.runSeconds(0.1);
+        watch.releaseKey(key);
+        watch.runSeconds(after);
+    }
+
+    private UC2000Watch startMines() throws IOException {
+        UC2000Watch watch = watch();
+        watch.runSeconds(2);
+        watch.upload(resource("/mines.bin"), "mines");
+        finishUpload(watch);
+        press(watch, SeikoUC2000Hardware.KEY_MODE);       // title
+        press(watch, SeikoUC2000Hardware.KEY_RIGHT);      // start with 6 mines
+        press(watch, SeikoUC2000Hardware.KEY_TRANSMIT);   // first move: always safe
+        watch.runSeconds(1);
+        return watch;
+    }
+
+    @Test
+    void minesweeperFirstMoveIsSafeAndFieldIsConsistent() throws IOException {
+        UC2000Watch watch = startMines();
+        int mines = 0;
+        for (int r = 0; r < 4; r++) {
+            for (int c = 0; c < 10; c++) {
+                int cell = minesCell(watch, r, c);
+                if ((cell & 0x0F) == 9) {
+                    mines++;
+                    continue;
+                }
+                int count = 0;                              // check the neighbour counts
+                for (int dr = -1; dr <= 1; dr++) {
+                    for (int dc = -1; dc <= 1; dc++) {
+                        int rr = r + dr;
+                        int cc = c + dc;
+                        if (rr >= 0 && rr < 4 && cc >= 0 && cc < 10 && (minesCell(watch, rr, cc) & 0x0F) == 9) {
+                            count++;
+                        }
+                    }
+                }
+                assertEquals(count, cell & 0x0F, "count at " + r + "/" + c);
+            }
+        }
+        assertEquals(6, mines);
+        assertEquals(0x20, minesCell(watch, 1, 4) & 0xF0, "cursor cell uncovered");
+        assertTrue((minesCell(watch, 1, 4) & 0x0F) == 0, "no mine next to the first move");
+    }
+
+    @Test
+    void minesweeperWinAndLose() throws IOException {
+        UC2000Watch watch = startMines();
+        // flag one mine with a long press, then uncover all safe cells
+        boolean flagged = false;
+        for (int r = 0; r < 4; r++) {
+            for (int c = 0; c < 10; c++) {
+                int cell = minesCell(watch, r, c);
+                if (!flagged && (cell & 0x0F) == 9) {
+                    minesMoveTo(watch, c, r);
+                    watch.pressKey(SeikoUC2000Hardware.KEY_TRANSMIT);
+                    watch.runSeconds(0.8);
+                    watch.releaseKey(SeikoUC2000Hardware.KEY_TRANSMIT);
+                    watch.runSeconds(0.4);
+                    assertEquals(0x10, minesCell(watch, r, c) & 0xF0, "flag set");
+                    flagged = true;
+                }
+            }
+        }
+        for (int r = 0; r < 4; r++) {
+            for (int c = 0; c < 10; c++) {
+                int cell = minesCell(watch, r, c);
+                if ((cell & 0x0F) != 9 && (cell & 0xF0) == 0) {
+                    minesMoveTo(watch, c, r);
+                    press(watch, SeikoUC2000Hardware.KEY_TRANSMIT, 0.5);
+                }
+            }
+        }
+        watch.runSeconds(4);
+        assertTrue(watch.getLcd().getText().contains("GEWONNEN"), watch.getLcd().getText());
+
+        // next game: step on a mine
+        press(watch, SeikoUC2000Hardware.KEY_RIGHT, 1);
+        press(watch, SeikoUC2000Hardware.KEY_TRANSMIT, 1);
+        outer:
+        for (int r = 0; r < 4; r++) {
+            for (int c = 0; c < 10; c++) {
+                if ((minesCell(watch, r, c) & 0x0F) == 9) {
+                    minesMoveTo(watch, c, r);
+                    press(watch, SeikoUC2000Hardware.KEY_TRANSMIT, 0.3);
+                    break outer;
+                }
+            }
+        }
+        watch.runSeconds(5);
+        assertTrue(watch.getLcd().getText().contains("VERLOREN"), watch.getLcd().getText());
     }
 }
