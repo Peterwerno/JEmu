@@ -45,6 +45,7 @@ class UC2000WatchTest {
         {"/sched.bin", "* 1- 1 SUN"},
         {"/platformer.bin", "START"},
         {"/invaders.bin", "INVADERS"},
+        {"/connect4.bin", "GEWINNT"},
     };
 
     private UC2000Watch watch() throws IOException {
@@ -246,5 +247,67 @@ class UC2000WatchTest {
         watch.runSeconds(0.2);
         press(watch, SeikoUC2000Hardware.KEY_MODE);
         assertTrue(watch.getLcd().getText().contains("ALARM"), watch.getLcd().getText());
+    }
+
+    /** Value of a cell of the Vier gewinnt board (0 empty, 1, 2). */
+    private static int connect4Cell(UC2000Watch watch, int row, int col) {
+        return watch.getMemory().readByte(0x1800 + 0x7C0 + (row + 1) * 8 + col) & 0x0F;
+    }
+
+    private UC2000Watch startConnect4(int modeKey) throws IOException {
+        UC2000Watch watch = watch();
+        watch.runSeconds(2);
+        watch.upload(resource("/connect4.bin"), "connect4");
+        finishUpload(watch);
+        press(watch, SeikoUC2000Hardware.KEY_MODE);       // title
+        press(watch, modeKey);
+        watch.runSeconds(1);
+        return watch;
+    }
+
+    @Test
+    void connect4TwoPlayersVerticalWin() throws IOException {
+        UC2000Watch watch = startConnect4(SeikoUC2000Hardware.KEY_RIGHT);
+        // player 1 in column 3, player 2 in column 4, alternating
+        for (int i = 0; i < 4; i++) {
+            press(watch, SeikoUC2000Hardware.KEY_TRANSMIT);            // player 1, column 3
+            watch.runSeconds(1);
+            if (i == 3) break;
+            press(watch, SeikoUC2000Hardware.KEY_RIGHT);
+            press(watch, SeikoUC2000Hardware.KEY_TRANSMIT);            // player 2, column 4
+            watch.runSeconds(1);
+            press(watch, SeikoUC2000Hardware.KEY_LEFT);
+        }
+        for (int r = 2; r < 6; r++) {
+            assertEquals(1, connect4Cell(watch, r, 3), "row " + r);
+        }
+        watch.runSeconds(4);
+        String text = watch.getLcd().getText();
+        assertTrue(text.contains("SPIELER 1") && text.contains("GEWINNT!") && text.contains("1:0"), text);
+    }
+
+    @Test
+    void connect4WatchAnswersAndBlocks() throws IOException {
+        UC2000Watch watch = startConnect4(SeikoUC2000Hardware.KEY_LEFT);
+        // three discs of the player in column 3: the watch has to block on top
+        int watchDiscs = 0;
+        for (int i = 0; i < 3; i++) {
+            press(watch, SeikoUC2000Hardware.KEY_TRANSMIT);
+            watch.runSeconds(5);                                       // the watch moves
+            // move the cursor back to column 3 if the watch moved it
+            int cursor = watch.getCpu().getGR(3, 26);
+            for (; cursor > 3; cursor--) press(watch, SeikoUC2000Hardware.KEY_LEFT);
+            for (; cursor < 3; cursor++) press(watch, SeikoUC2000Hardware.KEY_RIGHT);
+        }
+        for (int r = 0; r < 6; r++) {
+            for (int c = 0; c < 7; c++) {
+                if (connect4Cell(watch, r, c) == 2) watchDiscs++;
+            }
+        }
+        assertEquals(3, watchDiscs, "the watch made a move every time");
+        // three discs of player 1 in column 3? then the watch must have blocked above
+        if (connect4Cell(watch, 5, 3) == 1 && connect4Cell(watch, 4, 3) == 1 && connect4Cell(watch, 3, 3) == 1) {
+            assertEquals(2, connect4Cell(watch, 2, 3), "watch blocks the vertical four");
+        }
     }
 }
