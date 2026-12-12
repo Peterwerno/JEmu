@@ -22,7 +22,10 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayDeque;
 import java.util.Deque;
+import java.util.SortedSet;
+import java.util.TreeSet;
 import java.util.function.Consumer;
+import java.util.function.IntConsumer;
 
 /**
  * A complete Seiko UC-2000: CPU, memory and LCD controller, plus a
@@ -59,6 +62,13 @@ public class UC2000Watch {
 
     private final Deque<Event> events = new ArrayDeque<>();
     private Consumer<String> statusListener = s -> { };
+
+    // debugging: breakpoints (word addresses) and pause
+    private final SortedSet<Integer> breakpoints = new TreeSet<>();
+    private int tempBreakpoint = -1;
+    private boolean paused;
+    private boolean skipBreakpoint;
+    private IntConsumer breakListener = pc -> { };
 
     private static final class Event {
         final long time;
@@ -97,11 +107,120 @@ public class UC2000Watch {
         return this.cpu.runNextOpCode();
     }
 
-    /** Runs until the given number of machine cycles has been reached. */
+    /**
+     * Runs until the given number of machine cycles has been reached, or
+     * until a breakpoint is hit (then the watch is paused). Does nothing
+     * while the watch is paused.
+     */
     public void runUntil(long mcycles) {
-        while (this.cpu.getMachineCycles() < mcycles) {
+        boolean check = !this.breakpoints.isEmpty() || this.tempBreakpoint >= 0;
+        while (!this.paused && this.cpu.getMachineCycles() < mcycles) {
+            if (check && !this.skipBreakpoint) {
+                int pc = this.cpu.getPC();
+                if (pc == this.tempBreakpoint || this.breakpoints.contains(pc)) {
+                    this.tempBreakpoint = -1;
+                    this.paused = true;
+                    this.breakListener.accept(pc);
+                    return;
+                }
+            }
+            this.skipBreakpoint = false;
             step();
         }
+    }
+
+    // ------------------------------------------------------------------
+    // Debugging
+    // ------------------------------------------------------------------
+
+    /** Switches the breakpoint at the given word address on or off. */
+    public void toggleBreakpoint(int address) {
+        Integer a = address & 0xFFF;
+        if (!this.breakpoints.remove(a)) {
+            this.breakpoints.add(a);
+        }
+    }
+
+    public boolean isBreakpoint(int address) {
+        return this.breakpoints.contains(address & 0xFFF);
+    }
+
+    public SortedSet<Integer> getBreakpoints() {
+        return this.breakpoints;
+    }
+
+    public void clearBreakpoints() {
+        this.breakpoints.clear();
+    }
+
+    /** Called (with the PC) when a breakpoint stops the watch. */
+    public void setBreakListener(IntConsumer listener) {
+        this.breakListener = listener == null ? pc -> { } : listener;
+    }
+
+    public boolean isPaused() {
+        return this.paused;
+    }
+
+    public void pause() {
+        this.paused = true;
+        this.tempBreakpoint = -1;
+    }
+
+    /** Continues; a breakpoint at the current PC does not stop at once. */
+    public void resume() {
+        this.paused = false;
+        this.skipBreakpoint = true;
+    }
+
+    /** Continues until the given address is reached ("run to cursor"). */
+    public void runTo(int address) {
+        this.tempBreakpoint = address & 0xFFF;
+        resume();
+    }
+
+    /**
+     * Executes one instruction while paused. An instruction that waits (wfe)
+     * is executed until it is done, at most for 2 seconds of emulated time.
+     */
+    public void stepInstruction() {
+        int pc = this.cpu.getPC();
+        int depth = this.cpu.getStackDepth();
+        long limit = this.cpu.getMachineCycles() + 2L * MCYCLES_PER_SECOND;
+        do {
+            step();
+        } while (this.cpu.getPC() == pc && this.cpu.getStackDepth() == depth
+                && this.cpu.getMachineCycles() < limit);
+    }
+
+    /**
+     * Steps over a call: continues until the instruction after it is reached.
+     * Other instructions are executed like {@link #stepInstruction()}.
+     *
+     * @return true if the watch continues running (a call is being stepped over)
+     */
+    public boolean stepOver() {
+        int pc = this.cpu.getPC();
+        if (UC2000Disassembler.isCall(this.memory.getOpcode(pc))) {
+            runTo(pc + 1);
+            return true;
+        }
+        stepInstruction();
+        return false;
+    }
+
+    /**
+     * Continues until the current subroutine has returned.
+     *
+     * @return false if there is no return address on the stack
+     */
+    public boolean stepOut() {
+        int depth = this.cpu.getStackDepth();
+        if (depth == 0) {
+            return false;
+        }
+        runTo(this.cpu.getStack(depth - 1) + 1);
+        return true;
     }
 
     /** Runs for the given emulated time. */

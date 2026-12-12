@@ -677,4 +677,73 @@ class UC2000WatchTest {
         watch.runSeconds(4);
         assertTrue(watch.getLcd().getText().contains("GESCHAFFT"), watch.getLcd().getText());
     }
+
+    @Test
+    void debuggerBreakpointsAndSteps() throws IOException {
+        UC2000Watch watch = watch();
+        watch.runSeconds(2);
+        byte[] image = resource("/lights.bin");
+        watch.upload(image, "lights");
+        finishUpload(watch);
+        press(watch, SeikoUC2000Hardware.KEY_MODE);
+        press(watch, SeikoUC2000Hardware.KEY_RIGHT, 2);       // Lights Out, level 1
+        SeikoUC2000Hardware cpu = watch.getCpu();
+
+        int wait = -1;                                        // "call drawCursor; in RA7, SR7" (main loop)
+        for (int i = 2; i + 1 < image.length && wait < 0; i += 2) {
+            int pc = 0xC00 + i / 2;
+            if (watch.getMemory().getOpcode(pc) == 0x54E7 && UC2000Disassembler.isCall(watch.getMemory().getOpcode(pc - 1))) {
+                wait = pc;
+            }
+        }
+        assertTrue(wait > 0, "main loop found");
+
+        watch.toggleBreakpoint(wait);
+        watch.runSeconds(1);
+        assertTrue(watch.isPaused(), "stopped at the breakpoint");
+        assertEquals(wait, cpu.getPC());
+        long cycles = watch.getMachineCycles();
+        watch.runSeconds(1);
+        assertEquals(cycles, watch.getMachineCycles(), "nothing runs while paused");
+        watch.stepInstruction();
+        assertEquals(wait + 1, cpu.getPC(), "one step");
+        watch.resume();
+        watch.runSeconds(0.5);
+        assertTrue(watch.isPaused(), "the loop comes back to the breakpoint");
+        assertEquals(wait, cpu.getPC());
+
+        // step over the call before the loop: break at the call, press a light
+        watch.clearBreakpoints();
+        watch.toggleBreakpoint(wait - 1);
+        watch.resume();
+        press(watch, SeikoUC2000Hardware.KEY_TRANSMIT, 1);
+        assertTrue(watch.isPaused(), "stopped at the call");
+        assertEquals(wait - 1, cpu.getPC());
+        assertTrue(watch.stepOver(), "a call is stepped over by running");
+        watch.runSeconds(0.5);
+        assertTrue(watch.isPaused(), "stopped after the call");
+        assertEquals(wait, cpu.getPC());
+        assertEquals(0, cpu.getStackDepth());
+
+        // inline assembly: patch the program and run it
+        watch.clearBreakpoints();
+        int op = assemble("ldi RA7, 0x4", wait);              // pretend TRANSMIT (bit 2) is pressed all the time
+        watch.getMemory().writeByte(wait * 2, op >> 8);
+        watch.getMemory().writeByte(wait * 2 + 1, op & 0xFF);
+        assertEquals("ldi RA7, 0x4", UC2000Disassembler.disassemble(watch.getMemory().getOpcode(wait), wait));
+        int moves = cpu.getGR(3, 22) * 100 + cpu.getGR(3, 21) * 10 + cpu.getGR(3, 20);   // BCD move counter
+        watch.resume();
+        watch.runSeconds(1);
+        int after = cpu.getGR(3, 22) * 100 + cpu.getGR(3, 21) * 10 + cpu.getGR(3, 20);
+        assertTrue(after > moves, "the patched program presses lights by itself (" + moves + " -> " + after + ")");
+    }
+
+    private static int assemble(String line, int pc) {
+        try {
+            return UC2000Assembler.assemble(line, pc);
+        }
+        catch (SyntaxErrorException ex) {
+            throw new AssertionError(ex);
+        }
+    }
 }

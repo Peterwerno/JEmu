@@ -46,5 +46,26 @@ homebrew) plus the homebrew programs *The Platformer*, *FacePack* (watch faces,
 SELECT+MODE switches the face) and the graphic mode demo by azya52 from
 https://github.com/azya52/seiko/tree/master/apps.
 
+### Debugger
+
+Menu *Debug - Debugger...* (Ctrl+D) opens the debugger in a separate window:
+
+- Disassembly of the whole program memory (ROM 0x000-0xBFF, application RAM
+  0xC00-0xFFF) in the syntax of azya52's instruction set documentation.
+  A click in the *BP* column sets or removes a breakpoint; the current PC is
+  highlighted. Right click: toggle breakpoint, run to here, set PC here.
+- **Inline assembler:** type an instruction into the *Instruction* column
+  (e.g. `ldi RA2, 7`, `inc RC4, RC6`, `btjr RA0, 1, 0xC24`, `stli 'A'`) and
+  press Enter - it is stored at that address and the next line is selected.
+  The *Opcode* column takes a hex word. Numbers: `0x1F`, `$1F`, `1Fh`, `0b101`,
+  `31`, `'A'`; `$` is the address of the instruction.
+- Registers (PC, CB, AB, C, Z, SA, all general registers of the four banks -
+  editable), status registers SR0-SR15, return stack, data memory as hex dump
+  (editable).
+- Run/Pause (F5), Step (F7), Step over (F8), Step out (Shift+F8), Run to
+  cursor (F4); *Debug - Pause / continue* (Ctrl+P) in the watch window.
+
+`UC2000Disassembler` and `UC2000Assembler` can also be used on their own.
+
 The hardware emulation is a port of Emulator2000 by azya52 (CC0); see also the
 [UC-2000 reverse engineering project](https://github.com/azya52/seiko).

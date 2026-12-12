@@ -25,6 +25,7 @@ import java.awt.FlowLayout;
 import java.awt.Graphics;
 import java.awt.KeyEventDispatcher;
 import java.awt.KeyboardFocusManager;
+import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
@@ -43,6 +44,7 @@ import javax.swing.JMenuBar;
 import javax.swing.JMenuItem;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
+import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
 import javax.swing.Timer;
 import javax.swing.filechooser.FileNameExtensionFilter;
@@ -104,6 +106,8 @@ public class UC2000Viewer {
     private final LcdPanel panel = new LcdPanel();
     private final JLabel status = new JLabel(" ");
     private JFrame frame;
+
+    private UC2000DebuggerWindow debugger;
 
     private long lastNanos;
     private double targetMcycles;
@@ -170,9 +174,27 @@ public class UC2000Viewer {
         less.addActionListener(e -> contrast(-1));
         display.add(less);
 
+        JMenu debug = new JMenu("Debug");
+        JMenuItem debuggerItem = new JMenuItem("Debugger...");
+        debuggerItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_D, InputEvent.CTRL_DOWN_MASK));
+        debuggerItem.addActionListener(e -> showDebugger());
+        debug.add(debuggerItem);
+        JMenuItem pauseItem = new JMenuItem("Pause / continue");
+        pauseItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_P, InputEvent.CTRL_DOWN_MASK));
+        pauseItem.addActionListener(e -> {
+            if (this.watch.isPaused()) {
+                this.watch.resume();
+            }
+            else {
+                this.watch.pause();
+            }
+        });
+        debug.add(pauseItem);
+
         JMenuBar bar = new JMenuBar();
         bar.add(apps);
         bar.add(display);
+        bar.add(debug);
         return bar;
     }
 
@@ -216,6 +238,14 @@ public class UC2000Viewer {
         this.watch.upload(image, name);
     }
 
+    private void showDebugger() {
+        if (this.debugger == null) {
+            this.debugger = new UC2000DebuggerWindow(this.watch);
+        }
+        this.debugger.setVisible(true);
+        this.debugger.toFront();
+    }
+
     /** Changes the contrast through the emulated keyboard (CNT key). */
     private void contrast(int steps) {
         if (this.watch.isBusy()) {
@@ -248,12 +278,18 @@ public class UC2000Viewer {
         double elapsed = Math.min((now - this.lastNanos) / 1e9, 0.25);   // at most 1/4 s per frame
         this.lastNanos = now;
         int speed = this.watch.isBusy() ? UPLOAD_SPEED : 1;
-        this.targetMcycles = Math.max(this.targetMcycles, this.watch.getMachineCycles())
-                + elapsed * MCYCLES_PER_SECOND * speed;
-        this.watch.runUntil((long)this.targetMcycles);
+        if (this.watch.isPaused()) {
+            this.targetMcycles = this.watch.getMachineCycles();      // no catching up after a pause
+        }
+        else {
+            this.targetMcycles = Math.max(this.targetMcycles, this.watch.getMachineCycles())
+                    + elapsed * MCYCLES_PER_SECOND * speed;
+            this.watch.runUntil((long)this.targetMcycles);
+        }
 
         this.status.setText(String.format("PC %03X   %s%s", this.watch.getCpu().getPC(),
-                speed > 1 ? "(fast) " : "", this.message));
+                this.watch.isPaused() ? "PAUSED (Debug menu / debugger window) " : speed > 1 ? "(fast) " : "",
+                this.message));
         this.panel.repaint();
     }
 
