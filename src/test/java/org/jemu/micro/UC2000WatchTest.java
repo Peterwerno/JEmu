@@ -689,14 +689,19 @@ class UC2000WatchTest {
         press(watch, SeikoUC2000Hardware.KEY_RIGHT, 2);       // Lights Out, level 1
         SeikoUC2000Hardware cpu = watch.getCpu();
 
-        int wait = -1;                                        // "call drawCursor; in RA7, SR7" (main loop)
+        // main loop: "call drawCursor", then gameWait: "in RA7, SR12" (clock), ..., "in RA7, SR7" (buttons)
+        int wait = -1;
         for (int i = 2; i + 1 < image.length && wait < 0; i += 2) {
             int pc = 0xC00 + i / 2;
-            if (watch.getMemory().getOpcode(pc) == 0x54E7 && UC2000Disassembler.isCall(watch.getMemory().getOpcode(pc - 1))) {
+            if (watch.getMemory().getOpcode(pc) == 0x54EC && UC2000Disassembler.isCall(watch.getMemory().getOpcode(pc - 1))) {
                 wait = pc;
             }
         }
         assertTrue(wait > 0, "main loop found");
+        int buttons = wait;
+        while (watch.getMemory().getOpcode(buttons) != 0x54E7) {
+            buttons++;
+        }
 
         watch.toggleBreakpoint(wait);
         watch.runSeconds(1);
@@ -727,10 +732,10 @@ class UC2000WatchTest {
 
         // inline assembly: patch the program and run it
         watch.clearBreakpoints();
-        int op = assemble("ldi RA7, 0x4", wait);              // pretend TRANSMIT (bit 2) is pressed all the time
-        watch.getMemory().writeByte(wait * 2, op >> 8);
-        watch.getMemory().writeByte(wait * 2 + 1, op & 0xFF);
-        assertEquals("ldi RA7, 0x4", UC2000Disassembler.disassemble(watch.getMemory().getOpcode(wait), wait));
+        int op = assemble("ldi RA7, 0x4", buttons);           // pretend TRANSMIT (bit 2) is pressed all the time
+        watch.getMemory().writeByte(buttons * 2, op >> 8);
+        watch.getMemory().writeByte(buttons * 2 + 1, op & 0xFF);
+        assertEquals("ldi RA7, 0x4", UC2000Disassembler.disassemble(watch.getMemory().getOpcode(buttons), buttons));
         int moves = cpu.getGR(3, 22) * 100 + cpu.getGR(3, 21) * 10 + cpu.getGR(3, 20);   // BCD move counter
         watch.resume();
         watch.runSeconds(1);
@@ -744,6 +749,28 @@ class UC2000WatchTest {
         }
         catch (SyntaxErrorException ex) {
             throw new AssertionError(ex);
+        }
+    }
+
+    /** Time of day in seconds from the firmware registers (bank 0: RA1 RA0 minutes, RB6 RB5 seconds). */
+    private static int clockSeconds(SeikoUC2000Hardware cpu) {
+        return (cpu.getGR(0, 1) * 10 + cpu.getGR(0, 0)) * 60 + cpu.getGR(0, 14) * 10 + cpu.getGR(0, 13);
+    }
+
+    @Test
+    void clockKeepsRunningDuringTheGames() throws IOException {
+        for (String app : new String[] {"/invaders.bin", "/connect4.bin", "/mines.bin", "/ships.bin",
+            "/mastermind.bin", "/lights.bin"}) {
+            UC2000Watch watch = watch();
+            watch.runSeconds(2);
+            watch.upload(resource(app), "app");
+            finishUpload(watch);
+            press(watch, SeikoUC2000Hardware.KEY_MODE);       // title
+            int before = clockSeconds(watch.getCpu());
+            watch.runSeconds(10);
+            press(watch, SeikoUC2000Hardware.KEY_RIGHT, 20);  // start, play (or wait) 20 s
+            int advanced = clockSeconds(watch.getCpu()) - before;
+            assertTrue(advanced >= 29 && advanced <= 32, app + ": the clock advanced " + advanced + " s in 30 s");
         }
     }
 }

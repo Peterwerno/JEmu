@@ -15,7 +15,8 @@
     ;
     ;Boards: 8 x 8 bytes, cell (r, c) at base + r * 8 + c, low nibble = ship
     ;number (0 = water, 1..4), high nibble = 1 if shot at.
-    ;Remaining cells per ship: CNT + ship (own), CNT + 8 + ship (watch).
+    ;Remaining cells per ship: CNT + ship (own), CNT + 4 + ship (watch). CNT lies
+    ;in framebuffer line 7, which the LCD does not show (no room elsewhere).
 
     ;--- registers (bank 3) ---
     ##define a0 RA0
@@ -61,8 +62,9 @@
     ##define ovGrid RD7
 
     ;--- memory ---
-    ##define CNT 0x620
-    ##define FB 0x640
+    ;FB + 70 (line 7) = CNT must be a multiple of 16
+    ##define FB 0x63A
+    ##define CNT 0x680
     ##define OWN 0x780
     ##define ENEMY 0x7C0
 
@@ -143,6 +145,7 @@ newGame:
     call OS_PRINT-9
     stlia resetScanline
     call boardsClear
+    call fbClear                ;(before placeFleet: the counters live in the framebuffer)
     ldi grid, 0
     call placeFleet
     ldi grid, 1
@@ -155,7 +158,6 @@ newGame:
     ldi curC, 0
     ldi ovGrid, 1
     ldi ovOn, 1
-    call fbClear
     call drawAll
 
 
@@ -172,6 +174,18 @@ playerTurn:
     call refresh
     outi SR7, 0
 playerWait:
+    ;--- clock: on the 1 s timer event the firmware counts the time (as it does at 0x74E) ---
+    in t0, SR12
+    btjr t0, 0, +1
+    jmp playerWaitClock
+    larb B1
+    lcrb B0
+    ldi RB4, 5                  ;firmware mode "busy": no display, no alarm
+    call 0x142
+    ldi RB4, 1                  ;firmware mode "application"
+    lcrb B3
+    larb B2
+playerWaitClock:
     in t0, SR7
     cpi t0, 0
     jz playerWait
@@ -230,7 +244,7 @@ playerFireNew:
     ldi a2, ((CNT >> 8) & 0x0F)
     ldi a1, ((CNT >> 4) & 0x0F)
     mov a0, lo
-    adi a0, 8
+    adi a0, 4
     psam a0, a2 % 8
     ldsm lo, hi % 8
     dec lo, lo % 8
@@ -464,7 +478,7 @@ cellStateEnemyShot:
     ldi a2, ((CNT >> 8) & 0x0F) ;hit: sunk already?
     ldi a1, ((CNT >> 4) & 0x0F)
     mov a0, lo
-    adi a0, 8
+    adi a0, 4
     psam a0, a2 % 8
     ldsm lo, hi % 8
     ldi st, 3
@@ -650,6 +664,18 @@ drawAll:
 drawAllGrid:
     ldi r, 0
 drawAllRow:
+    ;--- clock: on the 1 s timer event the firmware counts the time (as it does at 0x74E) ---
+    in t0, SR12
+    btjr t0, 0, +1
+    jmp drawAllRowClock
+    larb B1
+    lcrb B0
+    ldi RB4, 5                  ;firmware mode "busy": no display, no alarm
+    call 0x142
+    ldi RB4, 1                  ;firmware mode "application"
+    lcrb B3
+    larb B2
+drawAllRowClock:
     ldi c, 0
 drawAllPair:
     call drawPair
@@ -807,7 +833,7 @@ placeFleetCount:
     mov a0, Ao
     btjr grid, 0, +1
     jmp $+4
-    adi a0, 8
+    adi a0, 4
     ldi hi, 0
     mov lo, Am
     psam a0, a2 % 8
@@ -950,6 +976,18 @@ fbClearInner:
 delayT0:
     in t1, SR14
 delayT0Loop:
+    ;--- clock: on the 1 s timer event the firmware counts the time (as it does at 0x74E) ---
+    in t2, SR12
+    btjr t2, 0, +1
+    jmp delayT0LoopClock
+    larb B1
+    lcrb B0
+    ldi RB4, 5                  ;firmware mode "busy": no display, no alarm
+    call 0x142
+    ldi RB4, 1                  ;firmware mode "application"
+    lcrb B3
+    larb B2
+delayT0LoopClock:
     in t2, SR14
     cmp t2, t1
     jz delayT0Loop
@@ -962,6 +1000,18 @@ delayT0Loop:
 waitStart:
     outi SR7, 0
 waitStartLoop:
+    ;--- clock: on the 1 s timer event the firmware counts the time (as it does at 0x74E) ---
+    in t0, SR12
+    btjr t0, 0, +1
+    jmp waitStartLoopClock
+    larb B1
+    lcrb B0
+    ldi RB4, 5                  ;firmware mode "busy": no display, no alarm
+    call 0x142
+    ldi RB4, 1                  ;firmware mode "application"
+    lcrb B3
+    larb B2
+waitStartLoopClock:
     in t0, SR7
     btjr t0, btnRight, waitStartEnd
     btjr t0, btnMode, waitStartExit

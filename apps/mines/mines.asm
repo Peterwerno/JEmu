@@ -131,6 +131,18 @@ title:
     stlia resetScanline
     outi SR7, 0
 titleLoop:
+    ;--- clock: on the 1 s timer event the firmware counts the time (as it does at 0x74E) ---
+    in t0, SR12
+    btjr t0, 0, +1
+    jmp titleLoopClock
+    larb B1
+    lcrb B0
+    ldi RB4, 5                  ;firmware mode "busy": no display, no alarm
+    call 0x142
+    ldi RB4, 1                  ;firmware mode "application"
+    lcrb B3
+    larb B1
+titleLoopClock:
     in t0, SR7
     btjr t0, btnMode, titleExit
     btjr t0, btnLeft, titleMines
@@ -630,6 +642,18 @@ calcLAret:
 
 ;--- wait for a button (t0 = SR7), count the playing time ---
 waitKey:
+    ;--- clock: on the 1 s timer event the firmware counts the time (as it does at 0x74E) ---
+    in t1, SR12
+    btjr t1, 0, +1
+    jmp waitKeyClock
+    larb B1
+    lcrb B0
+    ldi RB4, 5                  ;firmware mode "busy": no display, no alarm
+    call 0x142
+    ldi RB4, 1                  ;firmware mode "application"
+    lcrb B3
+    larb B1
+waitKeyClock:
     in t1, SR14
     cmp t1, lastTick
     jz waitKeyButtons
@@ -670,6 +694,18 @@ holdCheckHeld:
 delayT0:
     in t1, SR14
 delayT0Loop:
+    ;--- clock: on the 1 s timer event the firmware counts the time (as it does at 0x74E) ---
+    in t2, SR12
+    btjr t2, 0, +1
+    jmp delayT0LoopClock
+    larb B1
+    lcrb B0
+    ldi RB4, 5                  ;firmware mode "busy": no display, no alarm
+    call 0x142
+    ldi RB4, 1                  ;firmware mode "application"
+    lcrb B3
+    larb B1
+delayT0LoopClock:
     in t2, SR14
     cmp t2, t1
     jz delayT0Loop
@@ -682,6 +718,18 @@ delayT0Loop:
 waitStart:
     outi SR7, 0
 waitStartLoop:
+    ;--- clock: on the 1 s timer event the firmware counts the time (as it does at 0x74E) ---
+    in t0, SR12
+    btjr t0, 0, +1
+    jmp waitStartLoopClock
+    larb B1
+    lcrb B0
+    ldi RB4, 5                  ;firmware mode "busy": no display, no alarm
+    call 0x142
+    ldi RB4, 1                  ;firmware mode "application"
+    lcrb B3
+    larb B1
+waitStartLoopClock:
     in t0, SR7
     btjr t0, btnRight, waitStartEnd
     btjr t0, btnMode, waitStartExit

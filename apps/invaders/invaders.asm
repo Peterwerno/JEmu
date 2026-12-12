@@ -191,6 +191,18 @@ resumeGame:
 ; main loop, one frame every 1/16 s
 ;=====================================================================
 gameLoop:
+    ;--- clock: on the 1 s timer event the firmware counts the time (as it does at 0x74E) ---
+    in t0, SR12
+    btjr t0, 0, +1
+    jmp gameLoopClock
+    larb B1
+    lcrb B0
+    ldi RB4, 5                  ;firmware mode "busy": no display, no alarm
+    call 0x142
+    ldi RB4, 1                  ;firmware mode "application"
+    lcrb B3
+    larb B1
+gameLoopClock:
     in t0, SR14
     cmp t0, lastTick
     jz gameLoop
@@ -678,6 +690,18 @@ printScore:
 delayT0:
     in t1, SR14
 delayT0Loop:
+    ;--- clock: on the 1 s timer event the firmware counts the time (as it does at 0x74E) ---
+    in t2, SR12
+    btjr t2, 0, +1
+    jmp delayT0LoopClock
+    larb B1
+    lcrb B0
+    ldi RB4, 5                  ;firmware mode "busy": no display, no alarm
+    call 0x142
+    ldi RB4, 1                  ;firmware mode "application"
+    lcrb B3
+    larb B1
+delayT0LoopClock:
     in t2, SR14
     cmp t2, t1
     jz delayT0Loop
@@ -690,6 +714,18 @@ delayT0Loop:
 waitStart:
     outi SR7, 0
 waitStartLoop:
+    ;--- clock: on the 1 s timer event the firmware counts the time (as it does at 0x74E) ---
+    in t0, SR12
+    btjr t0, 0, +1
+    jmp waitStartLoopClock
+    larb B1
+    lcrb B0
+    ldi RB4, 5                  ;firmware mode "busy": no display, no alarm
+    call 0x142
+    ldi RB4, 1                  ;firmware mode "application"
+    lcrb B3
+    larb B1
+waitStartLoopClock:
     in t0, SR7
     btjr t0, btnRight, waitStartEnd
     btjr t0, btnMode, waitStartExit
