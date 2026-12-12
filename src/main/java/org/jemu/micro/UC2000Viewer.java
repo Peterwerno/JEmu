@@ -107,10 +107,9 @@ public class UC2000Viewer {
     private static final int BUTTON_Y = 628;
     private static final Color CASE = new Color(30, 30, 15);
     private static final Color FRAME = new Color(128, 128, 77);
-    private static final Color GLASS = new Color(196, 196, 196);
-    /** Dots that are off stay faintly visible as on the real LCD; dots that are on are almost black. */
-    private static final Color DOT_OFF = new Color(178, 178, 178);
-    private static final Color DOT_ON = new Color(16, 16, 16);
+    private static final Color LABEL = new Color(196, 196, 196);
+    /** Greenish LCD glass; dots that are on are drawn dark on it, dots that are off are not drawn. */
+    private static final Color GLASS = new Color(0xC8, 0xD4, 0xB0);
     private static final Color BUTTON_ORANGE = new Color(230, 60, 20);
     private static final Color BUTTON_DARK = new Color(60, 60, 30);
     private static final Font LABEL_FONT = new Font("Courier", Font.PLAIN, 80);
@@ -284,8 +283,8 @@ public class UC2000Viewer {
 
     /**
      * The watch as in the original JEmu display (2021): dark
-     * case with "SEIKO" and "UC-2000", olive frame, light grey glass with
-     * the dot matrix (dots that are off stay visible), and the four buttons
+     * case with "SEIKO" and "UC-2000", olive frame, greenish glass with
+     * the dot matrix, and the four buttons
      * below - SET and SELECT orange, MODE and TRANSMIT dark. The buttons
      * can be clicked (held as long as the mouse button is down).
      */
@@ -359,25 +358,26 @@ public class UC2000Viewer {
 
             g2.setColor(FRAME);
             g2.fillRoundRect(75, 130, 650, 450, 20, 20);
-            g2.setColor(GLASS);
+            g2.setColor(LABEL);
             g2.setFont(LABEL_FONT);
             g2.drawString("SEIKO", 30, 78);
             g2.drawString("UC-2000", 420, 78);
+            g2.setColor(GLASS);
             g2.fillRoundRect(130, 168, 540, 380, 10, 10);
 
-            Color off = DOT_OFF;
             for (int y = 0; y < UC2000LcdController.HEIGHT; y++) {
                 int py = LCD_Y + ((y / UC2000Charset.HEIGHT) * CELL_Y + y % UC2000Charset.HEIGHT) * DOT;
                 for (int x = 0; x < UC2000LcdController.WIDTH; x++) {
+                    double o = UC2000Viewer.this.lcd.getPixelOpacity(x, y);
+                    if (o <= 0.05) {
+                        continue;                                   // off (at normal contrast)
+                    }
                     // the firmware's normal contrast gives 0.94 for a dot that is on: show it fully dark
-                    double o = Math.min(1.0, UC2000Viewer.this.lcd.getPixelOpacity(x, y) / 0.94);
+                    o = Math.min(1.0, o / 0.94);
                     int px = LCD_X + ((x / UC2000Charset.WIDTH) * CELL_X + x % UC2000Charset.WIDTH) * DOT;
-                    if (o <= 0) {
-                        g2.setColor(off);
-                    }
-                    else {
-                        g2.setColor(mix(off, DOT_ON, o));
-                    }
+                    g2.setColor(new Color((int)(GLASS.getRed() * (1 - o) * 0.9 + 16 * o),
+                            (int)(GLASS.getGreen() * (1 - o) * 0.9 + 16 * o),
+                            (int)(GLASS.getBlue() * (1 - o) * 0.9 + 16 * o)));
                     g2.fillRect(px, py, DOT_SIZE, DOT_SIZE);
                 }
             }
@@ -392,12 +392,6 @@ public class UC2000Viewer {
                 g2.fillRect(r.x, r.y, r.width, r.height);
             }
             g2.translate(-ox, -oy);
-        }
-
-        private Color mix(Color a, Color b, double t) {
-            return new Color((int)(a.getRed() + (b.getRed() - a.getRed()) * t),
-                    (int)(a.getGreen() + (b.getGreen() - a.getGreen()) * t),
-                    (int)(a.getBlue() + (b.getBlue() - a.getBlue()) * t));
         }
     }
 
