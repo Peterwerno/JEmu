@@ -36,8 +36,9 @@ appear in the MODE cycle and are started with SELECT.
 
 Own applications are in [apps](apps) - currently **Space Invaders**
 (SET/SELECT move, TRANSMIT fires, MODE exits) and **Vier gewinnt** (graphic
-mode, against the watch or two players), **Minensuche** (Minesweeper) and
-**Schiffe versenken** (Battleship, graphic mode, against the watch); see
+mode, against the watch or two players), **Minensuche** (Minesweeper),
+**Schiffe versenken** (Battleship, graphic mode, against the watch) and
+**Mastermind**; see
 apps/README.md for building.
 
 Built-in applications: the original Seiko applications (Tetris is azya52's

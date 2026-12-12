@@ -81,6 +81,7 @@ public class UC2000Viewer {
         {"Vier gewinnt (SET: gegen die Uhr, SELECT: zu zweit)", "/connect4.bin"},
         {"Minensuche (TRANSMIT lang = Flagge)", "/mines.bin"},
         {"Schiffe versenken", "/ships.bin"},
+        {"Mastermind (TRANSMIT lang = ältere Versuche)", "/mastermind.bin"},
         // homebrew by azya52, https://github.com/azya52/seiko/tree/master/apps
         {"The Platformer", "/platformer.bin"},
         {"Watch faces (FacePack: SELECT+MODE changes face)", "/facepack.bin"},

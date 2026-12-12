@@ -48,6 +48,7 @@ class UC2000WatchTest {
         {"/connect4.bin", "GEWINNT"},
         {"/mines.bin", "MINENSUCHE"},
         {"/ships.bin", "SCHIFFE"},
+        {"/mastermind.bin", "MASTERMIND"},
     };
 
     private UC2000Watch watch() throws IOException {
@@ -498,5 +499,97 @@ class UC2000WatchTest {
             }
         }
         assertEquals(shots - 1, watchShots, "the watch answered every shot but the last");
+    }
+
+    /** Mastermind: digit i of the secret code (RD4..RD7) and of the guess (RC0..RC3). */
+    private static int mastermindCode(UC2000Watch watch, int i) {
+        return watch.getCpu().getGR(3, 28 + i);
+    }
+
+    private static int mastermindHistory(UC2000Watch watch, int tryNo, int i) {
+        return watch.getMemory().readByte(0x1800 + 0x700 + tryNo * 8 + i);
+    }
+
+    private static void mastermindEnter(UC2000Watch watch, int[] digits) {
+        SeikoUC2000Hardware cpu = watch.getCpu();
+        for (int i = 0; i < 4; i++) {
+            while (cpu.getGR(3, 20) != i) {
+                press(watch, SeikoUC2000Hardware.KEY_LEFT, 0.15);
+            }
+            while (cpu.getGR(3, 16 + i) != digits[i]) {
+                press(watch, SeikoUC2000Hardware.KEY_RIGHT, 0.2);
+            }
+        }
+        press(watch, SeikoUC2000Hardware.KEY_TRANSMIT, 0.8);
+    }
+
+    /** {right place, right digit on a wrong place} */
+    private static int[] mastermindScore(int[] guess, int[] code) {
+        int black = 0;
+        int[] g = new int[10];
+        int[] c = new int[10];
+        for (int i = 0; i < 4; i++) {
+            if (guess[i] == code[i]) {
+                black++;
+            } else {
+                g[guess[i]]++;
+                c[code[i]]++;
+            }
+        }
+        int white = 0;
+        for (int v = 0; v < 10; v++) {
+            white += Math.min(g[v], c[v]);
+        }
+        return new int[] {black, white};
+    }
+
+    private UC2000Watch startMastermind() throws IOException {
+        UC2000Watch watch = watch();
+        watch.runSeconds(2);
+        watch.upload(resource("/mastermind.bin"), "mastermind");
+        finishUpload(watch);
+        press(watch, SeikoUC2000Hardware.KEY_MODE);       // title
+        press(watch, SeikoUC2000Hardware.KEY_RIGHT);      // start with 6 digits
+        return watch;
+    }
+
+    @Test
+    void mastermindScoresAndIsSolved() throws IOException {
+        UC2000Watch watch = startMastermind();
+        int[] code = new int[4];
+        for (int i = 0; i < 4; i++) {
+            code[i] = mastermindCode(watch, i);
+            assertTrue(code[i] >= 1 && code[i] <= 6, "code digit " + code[i]);
+        }
+        int[][] guesses = {{1, 2, 3, 4}, {code[3], code[2], code[1], code[0]}, {code[0], code[0], 5, 6}};
+        for (int t = 0; t < guesses.length; t++) {
+            if (java.util.Arrays.equals(guesses[t], code)) {
+                continue;
+            }
+            mastermindEnter(watch, guesses[t]);
+            int[] score = mastermindScore(guesses[t], code);
+            assertEquals(score[0], mastermindHistory(watch, t, 4), "right place, try " + t);
+            assertEquals(score[1], mastermindHistory(watch, t, 5), "wrong place, try " + t);
+        }
+        mastermindEnter(watch, code);
+        watch.runSeconds(5);
+        assertTrue(watch.getLcd().getText().contains("GELOEST"), watch.getLcd().getText());
+    }
+
+    @Test
+    void mastermindIsLostAfterTenTries() throws IOException {
+        UC2000Watch watch = startMastermind();
+        int[] code = new int[4];
+        for (int i = 0; i < 4; i++) {
+            code[i] = mastermindCode(watch, i);
+        }
+        int[] wrong = {code[0] % 6 + 1, code[1], code[2], code[3]};
+        for (int t = 0; t < 10; t++) {
+            mastermindEnter(watch, wrong);
+        }
+        watch.runSeconds(5);
+        String text = watch.getLcd().getText();
+        assertTrue(text.contains("VERLOREN"), text);
+        assertTrue(text.contains("" + code[0] + code[1] + code[2] + code[3]), "code shown: " + text);
     }
 }

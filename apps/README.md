@@ -8,6 +8,7 @@ Own applications for the Seiko UC-2000, written in UC-2000 assembler.
 | [mines](mines/mines.asm) | Minensuche (Minesweeper) in text mode, 10x4 cells, 4-8 mines: SET = right, SELECT = down, TRANSMIT = uncover, TRANSMIT held = flag, MODE exits |
 | [connect4](connect4/connect4.asm) | Vier gewinnt (Connect Four) in graphic mode, two players or against the watch: SET/SELECT move, TRANSMIT drops, MODE exits |
 | [ships](ships/ships.asm) | Schiffe versenken (Battleship) in graphic mode against the watch, both 8x8 seas at once (cells of 2x3 pixels), fleet 4/3/2/2: SET = right, SELECT = down, TRANSMIT = fire, MODE exits |
+| [mastermind](mastermind/mastermind.asm) | Mastermind in text mode: guess a 4-digit code from 1..N (N = 4..9) in 10 tries; SET = next position, SELECT = digit + 1, TRANSMIT = try, TRANSMIT held = older tries, MODE exits |
 
 ## Building
 
