@@ -140,7 +140,7 @@ public class DebuggerGUI extends JFrame implements ActionListener, ListSelection
         add(scrollpane2);
         
         setSize(1170, 610);
-        setTitle("Seiko Debugger GUI");
+        setTitle("JEmu Debugger");
         setLayout(null);
         setVisible(true);
         
@@ -300,26 +300,15 @@ public class DebuggerGUI extends JFrame implements ActionListener, ListSelection
         }
     }
     
+    /**
+     * Opens the debugger with a Z80 and 64 KB of empty RAM. (The Seiko
+     * UC-2000 has its own debugger: menu Debug in UC2000Viewer.)
+     */
     public static void main(String args[]) throws Exception {
-        Memory mem = new RAMMemoryLittleEndian(8192);
-        SeikoUC2000Display display = new SeikoUC2000Display();
-        
-        // fill memory with something
-        java.io.InputStream is = DebuggerGUI.class.getResourceAsStream("/tetris.bin");
-        int fileByte = is.read();
-        int pos = 0x1800;
-        while(fileByte >= 0) {
-            mem.setByte(pos, (byte)(fileByte));
-            fileByte = is.read();
-            pos++;
-        }
-            
-        is.close();
-        
-        SeikoUC2000Debugger uc2000 = new SeikoUC2000Debugger(mem, display);
-        
-        DebuggerGUI dg = new DebuggerGUI(uc2000);
-        display.setHandler((IRQHandler)uc2000);
+        Memory mem = new RAMMemoryLittleEndian(65536);
+        IO io = new SimpleIO(256);
+        Z80Debugger z80 = new Z80Debugger(mem, io);
+        SwingUtilities.invokeLater(() -> new DebuggerGUI(z80));
     }
 
     @Override

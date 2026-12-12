@@ -14,8 +14,8 @@ mvn exec:java               # start the Seiko UC-2000 emulator (needs UC2000.rom
 ```
 
 In NetBeans (or any other IDE with Maven support) simply open the folder
-containing `pom.xml` as a project; *Run Project* starts `org.jemu.micro.UC2000Viewer`; the old
-debugger GUI is `org.jemu.micro.DebuggerGUI`.
+containing `pom.xml` as a project; *Run Project* starts `org.jemu.micro.UC2000Viewer`; the
+generic debugger GUI (opens a Z80 with 64 KB RAM) is `org.jemu.micro.DebuggerGUI`.
 
 The original NetBeans 8 / Ant project files were removed in favour of the Maven build;
 they are still available in the Git history.

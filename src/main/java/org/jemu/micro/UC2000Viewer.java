@@ -93,7 +93,7 @@ public class UC2000Viewer {
         {"Graphic mode demo", "/graphicmode.bin"},
     };
 
-    // Layout of the original JEmu display (SeikoUC2000Display), with one row of buttons
+    // Layout of the original JEmu display (2021), with one row of buttons
     private static final int PANEL_WIDTH = 800;
     private static final int PANEL_HEIGHT = 720;
     /** Distance between two dots in screen pixels; a dot covers 80% of it. */
@@ -282,7 +282,7 @@ public class UC2000Viewer {
     }
 
     /**
-     * The watch as in the original JEmu display (SeikoUC2000Display): dark
+     * The watch as in the original JEmu display (2021): dark
      * case with "SEIKO" and "UC-2000", olive frame, light grey glass with
      * the dot matrix (dots that are off stay visible), and the four buttons
      * below - SET and SELECT orange, MODE and TRANSMIT dark. The buttons
