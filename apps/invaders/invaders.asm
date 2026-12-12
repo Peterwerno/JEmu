@@ -88,6 +88,9 @@
     ##define CHR_SHOT_B 0x2E
     ##define CHR_BOMB_T 0xE9
     ##define CHR_BOMB_B 0xED
+
+    ;frames per half row of a bomb (1/16 s each); the shot moves every frame
+    ##define BOMB_FRAMES 4
     ##define CHR_BOOM 0x2A
     ##define CHR_LIFE 0x98
 
@@ -178,7 +181,7 @@ nextWaveDelayOk:
 resumeGame:
     ldi shotRow, 15
     ldi bombRow, 15
-    ldi bombCnt, 2
+    ldi bombCnt, BOMB_FRAMES
     ldi moveCool, 0
     outi SR7, 0
     in lastTick, SR14
@@ -374,7 +377,7 @@ waveRunning:
 bombs:
     dec bombCnt, bombCnt % 8
     jnz bombsDone
-    ldi bombCnt, 2
+    ldi bombCnt, BOMB_FRAMES
     cpi bombRow, 15
     jz bombSpawn
     cpi bombHalf, 0

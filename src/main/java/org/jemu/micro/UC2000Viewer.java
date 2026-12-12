@@ -108,8 +108,9 @@ public class UC2000Viewer {
     private static final Color CASE = new Color(30, 30, 15);
     private static final Color FRAME = new Color(128, 128, 77);
     private static final Color GLASS = new Color(196, 196, 196);
-    private static final Color DOT_OFF = new Color(158, 158, 158);
-    private static final Color DOT_ON = new Color(38, 38, 38);
+    /** Dots that are off stay faintly visible as on the real LCD; dots that are on are almost black. */
+    private static final Color DOT_OFF = new Color(178, 178, 178);
+    private static final Color DOT_ON = new Color(16, 16, 16);
     private static final Color BUTTON_ORANGE = new Color(230, 60, 20);
     private static final Color BUTTON_DARK = new Color(60, 60, 30);
     private static final Font LABEL_FONT = new Font("Courier", Font.PLAIN, 80);
@@ -368,7 +369,8 @@ public class UC2000Viewer {
             for (int y = 0; y < UC2000LcdController.HEIGHT; y++) {
                 int py = LCD_Y + ((y / UC2000Charset.HEIGHT) * CELL_Y + y % UC2000Charset.HEIGHT) * DOT;
                 for (int x = 0; x < UC2000LcdController.WIDTH; x++) {
-                    double o = Math.min(1.0, UC2000Viewer.this.lcd.getPixelOpacity(x, y));
+                    // the firmware's normal contrast gives 0.94 for a dot that is on: show it fully dark
+                    double o = Math.min(1.0, UC2000Viewer.this.lcd.getPixelOpacity(x, y) / 0.94);
                     int px = LCD_X + ((x / UC2000Charset.WIDTH) * CELL_X + x % UC2000Charset.WIDTH) * DOT;
                     if (o <= 0) {
                         g2.setColor(off);
