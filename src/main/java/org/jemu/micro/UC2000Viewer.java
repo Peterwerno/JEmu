@@ -82,6 +82,7 @@ public class UC2000Viewer {
         {"Minensuche (TRANSMIT lang = Flagge)", "/mines.bin"},
         {"Schiffe versenken", "/ships.bin"},
         {"Mastermind (TRANSMIT lang = ältere Versuche)", "/mastermind.bin"},
+        {"Lights Out (TRANSMIT lang = Level neu)", "/lights.bin"},
         // homebrew by azya52, https://github.com/azya52/seiko/tree/master/apps
         {"The Platformer", "/platformer.bin"},
         {"Watch faces (FacePack: SELECT+MODE changes face)", "/facepack.bin"},

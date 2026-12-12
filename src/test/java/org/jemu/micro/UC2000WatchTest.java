@@ -49,6 +49,7 @@ class UC2000WatchTest {
         {"/mines.bin", "MINENSUCHE"},
         {"/ships.bin", "SCHIFFE"},
         {"/mastermind.bin", "MASTERMIND"},
+        {"/lights.bin", "LIGHTS OUT"},
     };
 
     private UC2000Watch watch() throws IOException {
@@ -591,5 +592,89 @@ class UC2000WatchTest {
         String text = watch.getLcd().getText();
         assertTrue(text.contains("VERLOREN"), text);
         assertTrue(text.contains("" + code[0] + code[1] + code[2] + code[3]), "code shown: " + text);
+    }
+
+    /** Lights Out: the lights as a bit mask, bit row * 5 + col. */
+    private static int lightsGrid(UC2000Watch watch) {
+        int mask = 0;
+        for (int r = 0; r < 4; r++) {
+            for (int c = 0; c < 5; c++) {
+                if ((watch.getMemory().readByte(0x1800 + 0x700 + (r + 1) * 16 + c + 1) & 0x0F) == 1) {
+                    mask |= 1 << (r * 5 + c);
+                }
+            }
+        }
+        return mask;
+    }
+
+    private static int lightsPressMask(int i) {
+        int r = i / 5;
+        int c = i % 5;
+        int mask = 1 << i;
+        if (c > 0) {
+            mask |= 1 << (i - 1);
+        }
+        if (c < 4) {
+            mask |= 1 << (i + 1);
+        }
+        if (r > 0) {
+            mask |= 1 << (i - 5);
+        }
+        if (r < 3) {
+            mask |= 1 << (i + 5);
+        }
+        return mask;
+    }
+
+    private static void lightsPress(UC2000Watch watch, int i) {
+        SeikoUC2000Hardware cpu = watch.getCpu();
+        while (cpu.getGR(3, 12) != i % 5) {
+            press(watch, SeikoUC2000Hardware.KEY_LEFT, 0.12);
+        }
+        while (cpu.getGR(3, 11) != i / 5) {
+            press(watch, SeikoUC2000Hardware.KEY_RIGHT, 0.12);
+        }
+        press(watch, SeikoUC2000Hardware.KEY_TRANSMIT, 0.5);
+    }
+
+    @Test
+    void lightsOutPressRestartAndSolve() throws IOException {
+        UC2000Watch watch = watch();
+        watch.runSeconds(2);
+        watch.upload(resource("/lights.bin"), "lights");
+        finishUpload(watch);
+        press(watch, SeikoUC2000Hardware.KEY_MODE);       // title
+        press(watch, SeikoUC2000Hardware.KEY_RIGHT, 2);   // level 1
+        int start = lightsGrid(watch);
+        assertTrue(start != 0, "some lights are on");
+
+        lightsPress(watch, 7);
+        assertEquals(start ^ lightsPressMask(7), lightsGrid(watch), "light and neighbours switched");
+        watch.pressKey(SeikoUC2000Hardware.KEY_TRANSMIT);     // held: restart the level
+        watch.runSeconds(0.8);
+        watch.releaseKey(SeikoUC2000Hardware.KEY_TRANSMIT);
+        watch.runSeconds(1);
+        assertEquals(start, lightsGrid(watch), "same puzzle after the restart");
+
+        int solution = -1;                                    // every combination of presses
+        for (int s = 0; s < (1 << 20) && solution < 0; s++) {
+            int grid = start;
+            for (int i = 0; i < 20; i++) {
+                if ((s >> i & 1) != 0) {
+                    grid ^= lightsPressMask(i);
+                }
+            }
+            if (grid == 0) {
+                solution = s;
+            }
+        }
+        assertTrue(solution >= 0, "the puzzle can be solved");
+        for (int i = 0; i < 20; i++) {
+            if ((solution >> i & 1) != 0) {
+                lightsPress(watch, i);
+            }
+        }
+        watch.runSeconds(4);
+        assertTrue(watch.getLcd().getText().contains("GESCHAFFT"), watch.getLcd().getText());
     }
 }
