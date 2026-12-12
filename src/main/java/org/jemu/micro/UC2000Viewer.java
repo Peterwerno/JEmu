@@ -21,10 +21,13 @@ package org.jemu.micro;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Dimension;
-import java.awt.FlowLayout;
+import java.awt.Font;
 import java.awt.Graphics;
+import java.awt.Graphics2D;
 import java.awt.KeyEventDispatcher;
 import java.awt.KeyboardFocusManager;
+import java.awt.Rectangle;
+import java.awt.RenderingHints;
 import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
@@ -35,7 +38,6 @@ import java.io.InputStream;
 import java.nio.file.Files;
 
 import javax.swing.BorderFactory;
-import javax.swing.JButton;
 import javax.swing.JFileChooser;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
@@ -91,15 +93,26 @@ public class UC2000Viewer {
         {"Graphic mode demo", "/graphicmode.bin"},
     };
 
+    // Layout of the original JEmu display (SeikoUC2000Display), with one row of buttons
+    private static final int PANEL_WIDTH = 800;
+    private static final int PANEL_HEIGHT = 720;
     /** Distance between two dots in screen pixels; a dot covers 80% of it. */
-    private static final int DOT = 10;
+    private static final int DOT = 8;
     private static final int DOT_SIZE = DOT * 8 / 10;
     /** Characters are drawn in cells of 6x8 dots: one empty dot between characters and rows. */
     private static final int CELL_X = UC2000Charset.WIDTH + 1;
     private static final int CELL_Y = UC2000Charset.HEIGHT + 1;
-    private static final int LCD_WIDTH = (UC2000LcdController.CHAR_COUNT_X * CELL_X - 1) * DOT;
-    private static final int LCD_HEIGHT = (UC2000LcdController.CHAR_COUNT_Y * CELL_Y - 1) * DOT;
-    private static final Color GLASS = new Color(0xC8, 0xD4, 0xB0);
+    private static final int LCD_X = 160;
+    private static final int LCD_Y = 228;
+    private static final int BUTTON_Y = 628;
+    private static final Color CASE = new Color(30, 30, 15);
+    private static final Color FRAME = new Color(128, 128, 77);
+    private static final Color GLASS = new Color(196, 196, 196);
+    private static final Color DOT_OFF = new Color(158, 158, 158);
+    private static final Color DOT_ON = new Color(38, 38, 38);
+    private static final Color BUTTON_ORANGE = new Color(230, 60, 20);
+    private static final Color BUTTON_DARK = new Color(60, 60, 30);
+    private static final Font LABEL_FONT = new Font("Courier", Font.PLAIN, 80);
 
     private final UC2000Watch watch;
     private final UC2000LcdController lcd;
@@ -124,20 +137,12 @@ public class UC2000Viewer {
         this.frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         this.frame.setJMenuBar(menu());
 
-        JPanel buttons = new JPanel(new FlowLayout());
-        buttons.add(keyButton("SET (1)", SeikoUC2000Hardware.KEY_LEFT));
-        buttons.add(keyButton("MODE (2)", SeikoUC2000Hardware.KEY_MODE));
-        buttons.add(keyButton("TRANSMIT (3)", SeikoUC2000Hardware.KEY_TRANSMIT));
-        buttons.add(keyButton("SELECT (4)", SeikoUC2000Hardware.KEY_RIGHT));
-
         this.status.setBorder(BorderFactory.createEmptyBorder(2, 8, 4, 8));
+        this.status.setForeground(GLASS);
 
-        this.frame.getContentPane().setBackground(Color.DARK_GRAY);
+        this.frame.getContentPane().setBackground(CASE);
         this.frame.add(this.panel, BorderLayout.CENTER);
-        JPanel south = new JPanel(new BorderLayout());
-        south.add(buttons, BorderLayout.CENTER);
-        south.add(this.status, BorderLayout.SOUTH);
-        this.frame.add(south, BorderLayout.SOUTH);
+        this.frame.add(this.status, BorderLayout.SOUTH);
 
         KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher(new Keys());
 
@@ -255,23 +260,6 @@ public class UC2000Viewer {
         this.watch.adjustContrast(steps);
     }
 
-    private JButton keyButton(String label, int key) {
-        JButton button = new JButton(label);
-        button.setFocusable(false);
-        button.addMouseListener(new MouseAdapter() {
-            @Override
-            public void mousePressed(MouseEvent e) {
-                UC2000Viewer.this.watch.pressKey(key);
-            }
-
-            @Override
-            public void mouseReleased(MouseEvent e) {
-                UC2000Viewer.this.watch.releaseKey(key);
-            }
-        });
-        return button;
-    }
-
     /** Runs the emulation up to the current (real) time and repaints. */
     private void tick() {
         long now = System.nanoTime();
@@ -293,32 +281,121 @@ public class UC2000Viewer {
         this.panel.repaint();
     }
 
+    /**
+     * The watch as in the original JEmu display (SeikoUC2000Display): dark
+     * case with "SEIKO" and "UC-2000", olive frame, light grey glass with
+     * the dot matrix (dots that are off stay visible), and the four buttons
+     * below - SET and SELECT orange, MODE and TRANSMIT dark. The buttons
+     * can be clicked (held as long as the mouse button is down).
+     */
     private class LcdPanel extends JPanel {
         private static final long serialVersionUID = 1L;
 
+        /** Button areas, in the order SET, MODE, TRANSMIT, SELECT. */
+        private final Rectangle[] buttonAreas = new Rectangle[4];
+        private final int[] buttonKeys = {SeikoUC2000Hardware.KEY_LEFT, SeikoUC2000Hardware.KEY_MODE,
+            SeikoUC2000Hardware.KEY_TRANSMIT, SeikoUC2000Hardware.KEY_RIGHT};
+        private int mouseKey = -1;
+
         LcdPanel() {
-            setPreferredSize(new Dimension(LCD_WIDTH + 40, LCD_HEIGHT + 40));
-            setBackground(Color.DARK_GRAY);
+            setPreferredSize(new Dimension(PANEL_WIDTH, PANEL_HEIGHT));
+            setBackground(CASE);
+            for (int i = 0; i < 4; i++) {
+                this.buttonAreas[i] = new Rectangle(100 + i * 160, BUTTON_Y, 120, 60);
+            }
+            setToolTipText("");
+            addMouseListener(new MouseAdapter() {
+                @Override
+                public void mousePressed(MouseEvent e) {
+                    int key = keyAt(e.getX(), e.getY());
+                    if (key >= 0) {
+                        LcdPanel.this.mouseKey = key;
+                        UC2000Viewer.this.watch.pressKey(key);
+                        repaint();
+                    }
+                }
+
+                @Override
+                public void mouseReleased(MouseEvent e) {
+                    if (LcdPanel.this.mouseKey >= 0) {
+                        UC2000Viewer.this.watch.releaseKey(LcdPanel.this.mouseKey);
+                        LcdPanel.this.mouseKey = -1;
+                        repaint();
+                    }
+                }
+            });
+        }
+
+        private int keyAt(int x, int y) {
+            for (int i = 0; i < 4; i++) {
+                if (this.buttonAreas[i].contains(x, y)) {
+                    return this.buttonKeys[i];
+                }
+            }
+            return -1;
+        }
+
+        @Override
+        public String getToolTipText(MouseEvent e) {
+            int key = keyAt(e.getX(), e.getY());
+            switch (key) {
+                case SeikoUC2000Hardware.KEY_LEFT:     return "SET (key 1 or cursor left)";
+                case SeikoUC2000Hardware.KEY_MODE:     return "MODE (key 2 or M)";
+                case SeikoUC2000Hardware.KEY_TRANSMIT: return "TRANSMIT (key 3 or space)";
+                case SeikoUC2000Hardware.KEY_RIGHT:    return "SELECT (key 4 or cursor right)";
+                default:                               return null;
+            }
         }
 
         @Override
         protected void paintComponent(Graphics g) {
             super.paintComponent(g);
-            int ox = (getWidth() - LCD_WIDTH) / 2;
-            int oy = (getHeight() - LCD_HEIGHT) / 2;
-            g.setColor(GLASS);
-            g.fillRect(ox - 8, oy - 8, LCD_WIDTH + 16, LCD_HEIGHT + 16);
+            Graphics2D g2 = (Graphics2D)g;
+            g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+            int ox = (getWidth() - PANEL_WIDTH) / 2;
+            int oy = (getHeight() - PANEL_HEIGHT) / 2;
+            g2.translate(ox, oy);
+
+            g2.setColor(FRAME);
+            g2.fillRoundRect(75, 130, 650, 450, 20, 20);
+            g2.setColor(GLASS);
+            g2.setFont(LABEL_FONT);
+            g2.drawString("SEIKO", 30, 78);
+            g2.drawString("UC-2000", 420, 78);
+            g2.fillRoundRect(130, 168, 540, 380, 10, 10);
+
+            Color off = DOT_OFF;
             for (int y = 0; y < UC2000LcdController.HEIGHT; y++) {
-                int py = oy + ((y / UC2000Charset.HEIGHT) * CELL_Y + y % UC2000Charset.HEIGHT) * DOT;
+                int py = LCD_Y + ((y / UC2000Charset.HEIGHT) * CELL_Y + y % UC2000Charset.HEIGHT) * DOT;
                 for (int x = 0; x < UC2000LcdController.WIDTH; x++) {
-                    double o = UC2000Viewer.this.lcd.getPixelOpacity(x, y);
-                    if (o <= 0) continue;
-                    int px = ox + ((x / UC2000Charset.WIDTH) * CELL_X + x % UC2000Charset.WIDTH) * DOT;
-                    g.setColor(new Color((int)(GLASS.getRed() * (1 - o)), (int)(GLASS.getGreen() * (1 - o)),
-                            (int)(GLASS.getBlue() * (1 - o))));
-                    g.fillRect(px, py, DOT_SIZE, DOT_SIZE);
+                    double o = Math.min(1.0, UC2000Viewer.this.lcd.getPixelOpacity(x, y));
+                    int px = LCD_X + ((x / UC2000Charset.WIDTH) * CELL_X + x % UC2000Charset.WIDTH) * DOT;
+                    if (o <= 0) {
+                        g2.setColor(off);
+                    }
+                    else {
+                        g2.setColor(mix(off, DOT_ON, o));
+                    }
+                    g2.fillRect(px, py, DOT_SIZE, DOT_SIZE);
                 }
             }
+
+            for (int i = 0; i < 4; i++) {
+                Rectangle r = this.buttonAreas[i];
+                Color c = i == 0 || i == 3 ? BUTTON_ORANGE : BUTTON_DARK;
+                if (this.buttonKeys[i] == this.mouseKey) {
+                    c = c.darker();
+                }
+                g2.setColor(c);
+                g2.fillRect(r.x, r.y, r.width, r.height);
+            }
+            g2.translate(-ox, -oy);
+        }
+
+        private Color mix(Color a, Color b, double t) {
+            return new Color((int)(a.getRed() + (b.getRed() - a.getRed()) * t),
+                    (int)(a.getGreen() + (b.getGreen() - a.getGreen()) * t),
+                    (int)(a.getBlue() + (b.getBlue() - a.getBlue()) * t));
         }
     }
 
