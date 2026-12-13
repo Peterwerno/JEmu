@@ -58,6 +58,7 @@ class UC2000WatchTest {
         {"/frog.bin", "FROSCH"},
         {"/hangman.bin", "GALGEN"},
         {"/echo.bin", "ECHO"},
+        {"/reversi.bin", "REVERSI"},
     };
 
     private UC2000Watch watch() throws IOException {
@@ -981,6 +982,143 @@ class UC2000WatchTest {
         assertTrue(watch.getLcd().getText().contains("ALARM"), watch.getLcd().getText());
     }
 
+    /** Reversi: stones turned by "me" at (r, x), at most 15; doIt = make the move. */
+    private static int reversiFlips(int[][] b, int r, int x, int me, boolean doIt) {
+        if (b[r][x] != 0) {
+            return 0;
+        }
+        int total = 0;
+        int[][] dirs = {{-1, -1}, {-1, 0}, {-1, 1}, {0, -1}, {0, 1}, {1, -1}, {1, 0}, {1, 1}};
+        for (int[] d : dirs) {
+            int rr = r + d[0];
+            int cc = x + d[1];
+            int k = 0;
+            while (rr >= 0 && rr < 8 && cc >= 0 && cc < 8 && b[rr][cc] != 0 && b[rr][cc] != me) {
+                rr += d[0];
+                cc += d[1];
+                k++;
+            }
+            if (k > 0 && rr >= 0 && rr < 8 && cc >= 0 && cc < 8 && b[rr][cc] == me) {
+                total += k;
+                for (int i = 0; doIt && i <= k; i++) {
+                    b[r + d[0] * i][x + d[1] * i] = me;
+                }
+            }
+        }
+        return Math.min(total, 15);
+    }
+
+    private static int[][] reversiBoard(UC2000Watch watch) {
+        int[][] b = new int[8][8];
+        for (int r = 0; r < 8; r++) {
+            for (int x = 0; x < 8; x++) {
+                b[r][x] = watch.getMemory().readByte(0x1F80 + r * 8 + x) & 0x0F;
+            }
+        }
+        return b;
+    }
+
+    private static void reversiWaitForPlayer(UC2000Watch watch, int from, int to) {
+        for (int i = 0; i < 3000; i++) {
+            int pc = watch.getCpu().getPC();
+            if (pc >= from && pc < to) {
+                return;
+            }
+            watch.runSeconds(0.01);
+        }
+        throw new AssertionError("the player's turn does not come");
+    }
+
+    @Test
+    void reversiFollowsTheRules() throws IOException {
+        UC2000Asm.Result asm = UC2000Asm.assemble(
+                Path.of(System.getProperty("jemu.basedir", System.getProperty("user.dir")), "apps/reversi/reversi.asm"), null);
+        int waitFrom = asm.getLabels().get("playerWait");
+        int waitTo = asm.getLabels().get("playerKey");
+        UC2000Watch watch = watch();
+        UC2000Cpu cpu = watch.getCpu();
+        watch.runSeconds(2);
+        watch.upload(resource("/reversi.bin"), "reversi");
+        finishUpload(watch);
+        press(watch, UC2000Cpu.KEY_MODE);
+        assertTrue(watch.getLcd().getText().contains("REVERSI"), watch.getLcd().getText());
+        press(watch, UC2000Cpu.KEY_RIGHT, 0.1);
+        reversiWaitForPlayer(watch, waitFrom, waitTo);
+        int[][] expected = {
+            {0, 0, 0, 0, 0, 0, 0, 0}, {0, 0, 0, 0, 0, 0, 0, 0}, {0, 0, 0, 0, 0, 0, 0, 0}, {0, 0, 0, 2, 1, 0, 0, 0},
+            {0, 0, 0, 1, 2, 0, 0, 0}, {0, 0, 0, 0, 0, 0, 0, 0}, {0, 0, 0, 0, 0, 0, 0, 0}, {0, 0, 0, 0, 0, 0, 0, 0}};
+        assertTrue(java.util.Arrays.deepEquals(expected, reversiBoard(watch)), "start position");
+
+        // a stone on an occupied cell is refused
+        while (cpu.getGR(3, 22) != 3) {
+            press(watch, UC2000Cpu.KEY_RIGHT, 0.3);
+        }
+        press(watch, UC2000Cpu.KEY_TRANSMIT, 0.5);
+        assertTrue(java.util.Arrays.deepEquals(expected, reversiBoard(watch)), "nothing changed");
+
+        int clockBefore = clockSeconds(cpu);
+        long cyclesBefore = watch.getMachineCycles();
+        for (int move = 0; move < 6; move++) {
+            reversiWaitForPlayer(watch, waitFrom, waitTo);
+            int[][] b = reversiBoard(watch);
+            int mr = -1;
+            int mc = -1;
+            for (int r = 0; r < 8 && mr < 0; r++) {
+                for (int x = 0; x < 8; x++) {
+                    if (reversiFlips(b, r, x, 1, false) > 0) {
+                        mr = r;
+                        mc = x;
+                        break;
+                    }
+                }
+            }
+            while (cpu.getGR(3, 23) != mc) {
+                press(watch, UC2000Cpu.KEY_LEFT, 0.3);
+            }
+            while (cpu.getGR(3, 22) != mr) {
+                press(watch, UC2000Cpu.KEY_RIGHT, 0.3);
+            }
+            reversiFlips(b, mr, mc, 1, true);
+            // the watch: corner 15, edge + 4, next to a corner diagonally 1, else the stones turned
+            int bestS = 0;
+            int br = -1;
+            int bc = -1;
+            for (int r = 0; r < 8; r++) {
+                for (int x = 0; x < 8; x++) {
+                    int score = reversiFlips(b, r, x, 2, false);
+                    if (score == 0) {
+                        continue;
+                    }
+                    boolean er = r == 0 || r == 7;
+                    boolean ec = x == 0 || x == 7;
+                    if (er && ec) {
+                        score = 15;
+                    } else if (er || ec) {
+                        score = Math.min(15, score + 4);
+                    } else if ((r == 1 || r == 6) && (x == 1 || x == 6)) {
+                        score = 1;
+                    }
+                    if (score > bestS) {
+                        bestS = score;
+                        br = r;
+                        bc = x;
+                    }
+                }
+            }
+            reversiFlips(b, br, bc, 2, true);
+            press(watch, UC2000Cpu.KEY_TRANSMIT, 0.5);
+            reversiWaitForPlayer(watch, waitFrom, waitTo);
+            assertTrue(java.util.Arrays.deepEquals(b, reversiBoard(watch)), "move " + move);
+        }
+        // the clock ran on while the watch was thinking
+        int elapsed = (int)((watch.getMachineCycles() - cyclesBefore) / UC2000Watch.MCYCLES_PER_SECOND);
+        int advanced = clockSeconds(cpu) - clockBefore;
+        assertTrue(Math.abs(advanced - elapsed) <= 1, "clock " + advanced + " s, time " + elapsed + " s");
+
+        press(watch, UC2000Cpu.KEY_MODE);
+        assertTrue(watch.getLcd().getText().contains("ALARM"), watch.getLcd().getText());
+    }
+
     /** Time of day in seconds from the firmware registers (bank 0: RA1 RA0 minutes, RB6 RB5 seconds). */
     private static int clockSeconds(UC2000Cpu cpu) {
         return (cpu.getGR(0, 1) * 10 + cpu.getGR(0, 0)) * 60 + cpu.getGR(0, 14) * 10 + cpu.getGR(0, 13);
@@ -989,7 +1127,7 @@ class UC2000WatchTest {
     @Test
     void clockKeepsRunningDuringTheGames() throws IOException {
         for (String app : new String[] {"/invaders.bin", "/connect4.bin", "/mines.bin", "/ships.bin",
-            "/mastermind.bin", "/lights.bin", "/frog.bin", "/hangman.bin", "/echo.bin"}) {
+            "/mastermind.bin", "/lights.bin", "/frog.bin", "/hangman.bin", "/echo.bin", "/reversi.bin"}) {
             UC2000Watch watch = watch();
             watch.runSeconds(2);
             watch.upload(resource(app), "app");
