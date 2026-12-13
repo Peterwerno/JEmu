@@ -16,7 +16,7 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston,
  * MA 02110-1301  USA
  */
-package org.jemu.micro;
+package org.jemu.micro.uc2000.ui;
 
 import java.awt.BorderLayout;
 import java.awt.Color;
@@ -38,7 +38,6 @@ import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
-
 import javax.swing.BorderFactory;
 import javax.swing.JFileChooser;
 import javax.swing.JFrame;
@@ -54,6 +53,13 @@ import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
 import javax.swing.Timer;
 import javax.swing.filechooser.FileNameExtensionFilter;
+
+import org.jemu.micro.uc2000.UC2000Charset;
+import org.jemu.micro.uc2000.UC2000Cpu;
+import org.jemu.micro.uc2000.UC2000LcdController;
+import org.jemu.micro.uc2000.UC2000Memory;
+import org.jemu.micro.uc2000.UC2000Watch;
+import org.jemu.micro.uc2000.tools.UC2000Asm;
 
 /**
  * Window for the low-level UC-2000 emulation: shows the LCD, offers the four
@@ -265,7 +271,7 @@ public class UC2000Viewer {
         setLabels(result.getLabels());
         if (applicationRunning()) {
             // an upload needs the firmware: leave the application with MODE first
-            this.watch.pressKey(SeikoUC2000Hardware.KEY_MODE);
+            this.watch.pressKey(UC2000Cpu.KEY_MODE);
             this.pendingImage = result.getImage();
             this.pendingName = file.getFileName().toString();
             this.pendingSince = this.watch.getMachineCycles();
@@ -288,7 +294,7 @@ public class UC2000Viewer {
         }
         long held = this.watch.getMachineCycles() - this.pendingSince;
         if (held > MCYCLES_PER_SECOND / 8) {
-            this.watch.releaseKey(SeikoUC2000Hardware.KEY_MODE);
+            this.watch.releaseKey(UC2000Cpu.KEY_MODE);
         }
         if (held > MCYCLES_PER_SECOND / 2 && !applicationRunning()) {
             byte[] image = this.pendingImage;
@@ -420,8 +426,8 @@ public class UC2000Viewer {
 
         /** Button areas, in the order SET, MODE, TRANSMIT, SELECT. */
         private final Rectangle[] buttonAreas = new Rectangle[4];
-        private final int[] buttonKeys = {SeikoUC2000Hardware.KEY_LEFT, SeikoUC2000Hardware.KEY_MODE,
-            SeikoUC2000Hardware.KEY_TRANSMIT, SeikoUC2000Hardware.KEY_RIGHT};
+        private final int[] buttonKeys = {UC2000Cpu.KEY_LEFT, UC2000Cpu.KEY_MODE,
+            UC2000Cpu.KEY_TRANSMIT, UC2000Cpu.KEY_RIGHT};
         private int mouseKey = -1;
 
         LcdPanel() {
@@ -466,10 +472,10 @@ public class UC2000Viewer {
         public String getToolTipText(MouseEvent e) {
             int key = keyAt(e.getX(), e.getY());
             switch (key) {
-                case SeikoUC2000Hardware.KEY_LEFT:     return "SET (key 1 or cursor left)";
-                case SeikoUC2000Hardware.KEY_MODE:     return "MODE (key 2 or M)";
-                case SeikoUC2000Hardware.KEY_TRANSMIT: return "TRANSMIT (key 3 or space)";
-                case SeikoUC2000Hardware.KEY_RIGHT:    return "SELECT (key 4 or cursor right)";
+                case UC2000Cpu.KEY_LEFT:     return "SET (key 1 or cursor left)";
+                case UC2000Cpu.KEY_MODE:     return "MODE (key 2 or M)";
+                case UC2000Cpu.KEY_TRANSMIT: return "TRANSMIT (key 3 or space)";
+                case UC2000Cpu.KEY_RIGHT:    return "SELECT (key 4 or cursor right)";
                 default:                               return null;
             }
         }
@@ -544,10 +550,10 @@ public class UC2000Viewer {
             }
             int key;
             switch (e.getKeyCode()) {
-                case KeyEvent.VK_1: case KeyEvent.VK_LEFT:  key = SeikoUC2000Hardware.KEY_LEFT; break;
-                case KeyEvent.VK_2: case KeyEvent.VK_M:     key = SeikoUC2000Hardware.KEY_MODE; break;
-                case KeyEvent.VK_3: case KeyEvent.VK_SPACE: key = SeikoUC2000Hardware.KEY_TRANSMIT; break;
-                case KeyEvent.VK_4: case KeyEvent.VK_RIGHT: key = SeikoUC2000Hardware.KEY_RIGHT; break;
+                case KeyEvent.VK_1: case KeyEvent.VK_LEFT:  key = UC2000Cpu.KEY_LEFT; break;
+                case KeyEvent.VK_2: case KeyEvent.VK_M:     key = UC2000Cpu.KEY_MODE; break;
+                case KeyEvent.VK_3: case KeyEvent.VK_SPACE: key = UC2000Cpu.KEY_TRANSMIT; break;
+                case KeyEvent.VK_4: case KeyEvent.VK_RIGHT: key = UC2000Cpu.KEY_RIGHT; break;
                 default: return false;
             }
             if (e.getID() == KeyEvent.KEY_PRESSED && !this.held[key]) {

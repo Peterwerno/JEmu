@@ -16,7 +16,7 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston,
  * MA 02110-1301  USA
  */
-package org.jemu.micro;
+package org.jemu.micro.uc2000;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -27,6 +27,9 @@ import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
 
+import org.jemu.micro.SyntaxErrorException;
+import org.jemu.micro.uc2000.tools.UC2000Assembler;
+import org.jemu.micro.uc2000.tools.UC2000Disassembler;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -95,11 +98,11 @@ class UC2000WatchTest {
             }
             assertTrue(status.get(status.size() - 1).contains("uploaded"));
 
-            press(watch, SeikoUC2000Hardware.KEY_MODE);
+            press(watch, UC2000Cpu.KEY_MODE);
             assertTrue(watch.getLcd().getText().contains(app[1]),
                     app[0] + ": expected '" + app[1] + "' but display shows\n" + watch.getLcd().getText());
 
-            press(watch, SeikoUC2000Hardware.KEY_RIGHT);
+            press(watch, UC2000Cpu.KEY_RIGHT);
             boolean runsApplication = false;
             long end = watch.getMachineCycles() + UC2000Watch.MCYCLES_PER_SECOND;
             while (watch.getMachineCycles() < end) {
@@ -116,7 +119,7 @@ class UC2000WatchTest {
         // because of the 0x11 0x18 command, otherwise MODE shows MEMO
         UC2000Watch watch = watch();
         watch.runSeconds(2);
-        press(watch, SeikoUC2000Hardware.KEY_MODE);
+        press(watch, UC2000Cpu.KEY_MODE);
         assertTrue(watch.getLcd().getText().contains("MEMO"));
     }
 
@@ -126,9 +129,9 @@ class UC2000WatchTest {
         List<String> status = new ArrayList<>();
         watch.setStatusListener(status::add);
         watch.runSeconds(2);
-        press(watch, SeikoUC2000Hardware.KEY_MODE);
-        press(watch, SeikoUC2000Hardware.KEY_MODE);
-        press(watch, SeikoUC2000Hardware.KEY_MODE);       // alarm setting
+        press(watch, UC2000Cpu.KEY_MODE);
+        press(watch, UC2000Cpu.KEY_MODE);
+        press(watch, UC2000Cpu.KEY_MODE);       // alarm setting
         watch.upload(resource("/tetris.bin"), "tetris");
         finishUpload(watch);
         assertTrue(status.get(status.size() - 1).contains("uploaded"), String.join(" / ", status));
@@ -143,9 +146,9 @@ class UC2000WatchTest {
         byte[] hit = resource("/hit.bin");
         watch.upload(hit, "hit");
         finishUpload(watch);
-        press(watch, SeikoUC2000Hardware.KEY_MODE);       // HIT GAME
-        press(watch, SeikoUC2000Hardware.KEY_RIGHT);      // start
-        press(watch, SeikoUC2000Hardware.KEY_RIGHT);      // READY? -> play
+        press(watch, UC2000Cpu.KEY_MODE);       // HIT GAME
+        press(watch, UC2000Cpu.KEY_RIGHT);      // start
+        press(watch, UC2000Cpu.KEY_RIGHT);      // READY? -> play
         status.clear();
         watch.upload(hit, "hit");
         finishUpload(watch);
@@ -159,15 +162,15 @@ class UC2000WatchTest {
         watch.upload(resource("/facepack.bin"), "facepack");
         finishUpload(watch);
         for (int i = 0; i < 4; i++) {
-            press(watch, SeikoUC2000Hardware.KEY_MODE);   // alarm, stopwatch, time, face pack
+            press(watch, UC2000Cpu.KEY_MODE);   // alarm, stopwatch, time, face pack
         }
         String face = watch.getLcd().getText();
         assertTrue(face.contains("JAN"), face);
 
         // SELECT held + MODE switches to the next face
-        watch.pressKey(SeikoUC2000Hardware.KEY_RIGHT);
-        press(watch, SeikoUC2000Hardware.KEY_MODE);
-        watch.releaseKey(SeikoUC2000Hardware.KEY_RIGHT);
+        watch.pressKey(UC2000Cpu.KEY_RIGHT);
+        press(watch, UC2000Cpu.KEY_MODE);
+        watch.releaseKey(UC2000Cpu.KEY_RIGHT);
         watch.runSeconds(1);
         assertTrue(!watch.getLcd().getText().equals(face), "face did not change");
     }
@@ -178,8 +181,8 @@ class UC2000WatchTest {
         watch.runSeconds(2);
         watch.upload(resource("/graphicmode.bin"), "graphicmode");
         finishUpload(watch);
-        press(watch, SeikoUC2000Hardware.KEY_MODE);
-        press(watch, SeikoUC2000Hardware.KEY_RIGHT);
+        press(watch, UC2000Cpu.KEY_MODE);
+        press(watch, UC2000Cpu.KEY_RIGHT);
         boolean inApplication = false;
         long end = watch.getMachineCycles() + UC2000Watch.MCYCLES_PER_SECOND;
         while (watch.getMachineCycles() < end) {
@@ -216,13 +219,13 @@ class UC2000WatchTest {
         watch.runSeconds(2);
         watch.upload(resource("/invaders.bin"), "invaders");
         finishUpload(watch);
-        press(watch, SeikoUC2000Hardware.KEY_MODE);
+        press(watch, UC2000Cpu.KEY_MODE);
         assertTrue(watch.getLcd().getText().contains("SPACE"), watch.getLcd().getText());
-        press(watch, SeikoUC2000Hardware.KEY_RIGHT);
+        press(watch, UC2000Cpu.KEY_RIGHT);
         assertTrue(watch.getLcd().getText().contains("WAVE 1"), watch.getLcd().getText());
 
         // play: keep the cannon under the next invader and fire
-        SeikoUC2000Hardware cpu = watch.getCpu();
+        UC2000Cpu cpu = watch.getCpu();
         boolean scored = false;
         long end = watch.getMachineCycles() + 20L * UC2000Watch.MCYCLES_PER_SECOND;
         while (watch.getMachineCycles() < end && !scored) {
@@ -234,22 +237,22 @@ class UC2000WatchTest {
             for (int k = 0; k < 4 && target < 0; k++) {
                 if ((alive >> k & 1) != 0) target = formX + 2 * k;
             }
-            watch.releaseKey(SeikoUC2000Hardware.KEY_LEFT);
-            watch.releaseKey(SeikoUC2000Hardware.KEY_RIGHT);
-            watch.releaseKey(SeikoUC2000Hardware.KEY_TRANSMIT);
-            if (target < playerX) watch.pressKey(SeikoUC2000Hardware.KEY_LEFT);
-            else if (target > playerX) watch.pressKey(SeikoUC2000Hardware.KEY_RIGHT);
-            else watch.pressKey(SeikoUC2000Hardware.KEY_TRANSMIT);
+            watch.releaseKey(UC2000Cpu.KEY_LEFT);
+            watch.releaseKey(UC2000Cpu.KEY_RIGHT);
+            watch.releaseKey(UC2000Cpu.KEY_TRANSMIT);
+            if (target < playerX) watch.pressKey(UC2000Cpu.KEY_LEFT);
+            else if (target > playerX) watch.pressKey(UC2000Cpu.KEY_RIGHT);
+            else watch.pressKey(UC2000Cpu.KEY_TRANSMIT);
             scored = cpu.getGR(3, 24) > 0;      // score (in tens)
         }
         assertTrue(scored, "no invader hit within 20 seconds");
 
         // MODE leaves the game and returns to the watch modes
-        watch.releaseKey(SeikoUC2000Hardware.KEY_LEFT);
-        watch.releaseKey(SeikoUC2000Hardware.KEY_RIGHT);
-        watch.releaseKey(SeikoUC2000Hardware.KEY_TRANSMIT);
+        watch.releaseKey(UC2000Cpu.KEY_LEFT);
+        watch.releaseKey(UC2000Cpu.KEY_RIGHT);
+        watch.releaseKey(UC2000Cpu.KEY_TRANSMIT);
         watch.runSeconds(0.2);
-        press(watch, SeikoUC2000Hardware.KEY_MODE);
+        press(watch, UC2000Cpu.KEY_MODE);
         assertTrue(watch.getLcd().getText().contains("ALARM"), watch.getLcd().getText());
     }
 
@@ -263,7 +266,7 @@ class UC2000WatchTest {
         watch.runSeconds(2);
         watch.upload(resource("/connect4.bin"), "connect4");
         finishUpload(watch);
-        press(watch, SeikoUC2000Hardware.KEY_MODE);       // title
+        press(watch, UC2000Cpu.KEY_MODE);       // title
         press(watch, modeKey);
         watch.runSeconds(1);
         return watch;
@@ -271,16 +274,16 @@ class UC2000WatchTest {
 
     @Test
     void connect4TwoPlayersVerticalWin() throws IOException {
-        UC2000Watch watch = startConnect4(SeikoUC2000Hardware.KEY_RIGHT);
+        UC2000Watch watch = startConnect4(UC2000Cpu.KEY_RIGHT);
         // player 1 in column 3, player 2 in column 4, alternating
         for (int i = 0; i < 4; i++) {
-            press(watch, SeikoUC2000Hardware.KEY_TRANSMIT);            // player 1, column 3
+            press(watch, UC2000Cpu.KEY_TRANSMIT);            // player 1, column 3
             watch.runSeconds(1);
             if (i == 3) break;
-            press(watch, SeikoUC2000Hardware.KEY_RIGHT);
-            press(watch, SeikoUC2000Hardware.KEY_TRANSMIT);            // player 2, column 4
+            press(watch, UC2000Cpu.KEY_RIGHT);
+            press(watch, UC2000Cpu.KEY_TRANSMIT);            // player 2, column 4
             watch.runSeconds(1);
-            press(watch, SeikoUC2000Hardware.KEY_LEFT);
+            press(watch, UC2000Cpu.KEY_LEFT);
         }
         for (int r = 2; r < 6; r++) {
             assertEquals(1, connect4Cell(watch, r, 3), "row " + r);
@@ -292,16 +295,16 @@ class UC2000WatchTest {
 
     @Test
     void connect4WatchAnswersAndBlocks() throws IOException {
-        UC2000Watch watch = startConnect4(SeikoUC2000Hardware.KEY_LEFT);
+        UC2000Watch watch = startConnect4(UC2000Cpu.KEY_LEFT);
         // three discs of the player in column 3: the watch has to block on top
         int watchDiscs = 0;
         for (int i = 0; i < 3; i++) {
-            press(watch, SeikoUC2000Hardware.KEY_TRANSMIT);
+            press(watch, UC2000Cpu.KEY_TRANSMIT);
             watch.runSeconds(5);                                       // the watch moves
             // move the cursor back to column 3 if the watch moved it
             int cursor = watch.getCpu().getGR(3, 26);
-            for (; cursor > 3; cursor--) press(watch, SeikoUC2000Hardware.KEY_LEFT);
-            for (; cursor < 3; cursor++) press(watch, SeikoUC2000Hardware.KEY_RIGHT);
+            for (; cursor > 3; cursor--) press(watch, UC2000Cpu.KEY_LEFT);
+            for (; cursor < 3; cursor++) press(watch, UC2000Cpu.KEY_RIGHT);
         }
         for (int r = 0; r < 6; r++) {
             for (int c = 0; c < 7; c++) {
@@ -321,12 +324,12 @@ class UC2000WatchTest {
     }
 
     private static void minesMoveTo(UC2000Watch watch, int col, int row) {
-        SeikoUC2000Hardware cpu = watch.getCpu();
+        UC2000Cpu cpu = watch.getCpu();
         while (cpu.getGR(3, 16) != col) {
-            press(watch, SeikoUC2000Hardware.KEY_LEFT, 0.15);
+            press(watch, UC2000Cpu.KEY_LEFT, 0.15);
         }
         while (cpu.getGR(3, 17) != row) {
-            press(watch, SeikoUC2000Hardware.KEY_RIGHT, 0.15);
+            press(watch, UC2000Cpu.KEY_RIGHT, 0.15);
         }
     }
 
@@ -342,9 +345,9 @@ class UC2000WatchTest {
         watch.runSeconds(2);
         watch.upload(resource("/mines.bin"), "mines");
         finishUpload(watch);
-        press(watch, SeikoUC2000Hardware.KEY_MODE);       // title
-        press(watch, SeikoUC2000Hardware.KEY_RIGHT);      // start with 6 mines
-        press(watch, SeikoUC2000Hardware.KEY_TRANSMIT);   // first move: always safe
+        press(watch, UC2000Cpu.KEY_MODE);       // title
+        press(watch, UC2000Cpu.KEY_RIGHT);      // start with 6 mines
+        press(watch, UC2000Cpu.KEY_TRANSMIT);   // first move: always safe
         watch.runSeconds(1);
         return watch;
     }
@@ -388,9 +391,9 @@ class UC2000WatchTest {
                 int cell = minesCell(watch, r, c);
                 if (!flagged && (cell & 0x0F) == 9) {
                     minesMoveTo(watch, c, r);
-                    watch.pressKey(SeikoUC2000Hardware.KEY_TRANSMIT);
+                    watch.pressKey(UC2000Cpu.KEY_TRANSMIT);
                     watch.runSeconds(0.8);
-                    watch.releaseKey(SeikoUC2000Hardware.KEY_TRANSMIT);
+                    watch.releaseKey(UC2000Cpu.KEY_TRANSMIT);
                     watch.runSeconds(0.4);
                     assertEquals(0x10, minesCell(watch, r, c) & 0xF0, "flag set");
                     flagged = true;
@@ -402,7 +405,7 @@ class UC2000WatchTest {
                 int cell = minesCell(watch, r, c);
                 if ((cell & 0x0F) != 9 && (cell & 0xF0) == 0) {
                     minesMoveTo(watch, c, r);
-                    press(watch, SeikoUC2000Hardware.KEY_TRANSMIT, 0.5);
+                    press(watch, UC2000Cpu.KEY_TRANSMIT, 0.5);
                 }
             }
         }
@@ -410,14 +413,14 @@ class UC2000WatchTest {
         assertTrue(watch.getLcd().getText().contains("GEWONNEN"), watch.getLcd().getText());
 
         // next game: step on a mine
-        press(watch, SeikoUC2000Hardware.KEY_RIGHT, 1);
-        press(watch, SeikoUC2000Hardware.KEY_TRANSMIT, 1);
+        press(watch, UC2000Cpu.KEY_RIGHT, 1);
+        press(watch, UC2000Cpu.KEY_TRANSMIT, 1);
         outer:
         for (int r = 0; r < 4; r++) {
             for (int c = 0; c < 10; c++) {
                 if ((minesCell(watch, r, c) & 0x0F) == 9) {
                     minesMoveTo(watch, c, r);
-                    press(watch, SeikoUC2000Hardware.KEY_TRANSMIT, 0.3);
+                    press(watch, UC2000Cpu.KEY_TRANSMIT, 0.3);
                     break outer;
                 }
             }
@@ -436,8 +439,8 @@ class UC2000WatchTest {
         watch.runSeconds(2);
         watch.upload(resource("/ships.bin"), "ships");
         finishUpload(watch);
-        press(watch, SeikoUC2000Hardware.KEY_MODE);       // title
-        press(watch, SeikoUC2000Hardware.KEY_RIGHT);      // start
+        press(watch, UC2000Cpu.KEY_MODE);       // title
+        press(watch, UC2000Cpu.KEY_RIGHT);      // start
         watch.runSeconds(4);                              // place the fleets, draw both seas
         return watch;
     }
@@ -472,7 +475,7 @@ class UC2000WatchTest {
     @Test
     void battleshipPlayerWinsAndWatchShoots() throws IOException {
         UC2000Watch watch = startShips();
-        SeikoUC2000Hardware cpu = watch.getCpu();
+        UC2000Cpu cpu = watch.getCpu();
         int shots = 0;
         for (int r = 0; r < 8; r++) {
             for (int c = 0; c < 8; c++) {
@@ -480,12 +483,12 @@ class UC2000WatchTest {
                     continue;
                 }
                 while (cpu.getGR(3, 23) != c) {
-                    press(watch, SeikoUC2000Hardware.KEY_LEFT, 0.3);
+                    press(watch, UC2000Cpu.KEY_LEFT, 0.3);
                 }
                 while (cpu.getGR(3, 22) != r) {
-                    press(watch, SeikoUC2000Hardware.KEY_RIGHT, 0.3);
+                    press(watch, UC2000Cpu.KEY_RIGHT, 0.3);
                 }
-                press(watch, SeikoUC2000Hardware.KEY_TRANSMIT, 3);
+                press(watch, UC2000Cpu.KEY_TRANSMIT, 3);
                 shots++;
                 assertEquals(1, shipsCell(watch, 1, r, c) >> 4, "shot registered");
             }
@@ -512,16 +515,16 @@ class UC2000WatchTest {
     }
 
     private static void mastermindEnter(UC2000Watch watch, int[] digits) {
-        SeikoUC2000Hardware cpu = watch.getCpu();
+        UC2000Cpu cpu = watch.getCpu();
         for (int i = 0; i < 4; i++) {
             while (cpu.getGR(3, 20) != i) {
-                press(watch, SeikoUC2000Hardware.KEY_LEFT, 0.15);
+                press(watch, UC2000Cpu.KEY_LEFT, 0.15);
             }
             while (cpu.getGR(3, 16 + i) != digits[i]) {
-                press(watch, SeikoUC2000Hardware.KEY_RIGHT, 0.2);
+                press(watch, UC2000Cpu.KEY_RIGHT, 0.2);
             }
         }
-        press(watch, SeikoUC2000Hardware.KEY_TRANSMIT, 0.8);
+        press(watch, UC2000Cpu.KEY_TRANSMIT, 0.8);
     }
 
     /** {right place, right digit on a wrong place} */
@@ -549,8 +552,8 @@ class UC2000WatchTest {
         watch.runSeconds(2);
         watch.upload(resource("/mastermind.bin"), "mastermind");
         finishUpload(watch);
-        press(watch, SeikoUC2000Hardware.KEY_MODE);       // title
-        press(watch, SeikoUC2000Hardware.KEY_RIGHT);      // start with 6 digits
+        press(watch, UC2000Cpu.KEY_MODE);       // title
+        press(watch, UC2000Cpu.KEY_RIGHT);      // start with 6 digits
         return watch;
     }
 
@@ -627,14 +630,14 @@ class UC2000WatchTest {
     }
 
     private static void lightsPress(UC2000Watch watch, int i) {
-        SeikoUC2000Hardware cpu = watch.getCpu();
+        UC2000Cpu cpu = watch.getCpu();
         while (cpu.getGR(3, 12) != i % 5) {
-            press(watch, SeikoUC2000Hardware.KEY_LEFT, 0.12);
+            press(watch, UC2000Cpu.KEY_LEFT, 0.12);
         }
         while (cpu.getGR(3, 11) != i / 5) {
-            press(watch, SeikoUC2000Hardware.KEY_RIGHT, 0.12);
+            press(watch, UC2000Cpu.KEY_RIGHT, 0.12);
         }
-        press(watch, SeikoUC2000Hardware.KEY_TRANSMIT, 0.5);
+        press(watch, UC2000Cpu.KEY_TRANSMIT, 0.5);
     }
 
     @Test
@@ -643,16 +646,16 @@ class UC2000WatchTest {
         watch.runSeconds(2);
         watch.upload(resource("/lights.bin"), "lights");
         finishUpload(watch);
-        press(watch, SeikoUC2000Hardware.KEY_MODE);       // title
-        press(watch, SeikoUC2000Hardware.KEY_RIGHT, 2);   // level 1
+        press(watch, UC2000Cpu.KEY_MODE);       // title
+        press(watch, UC2000Cpu.KEY_RIGHT, 2);   // level 1
         int start = lightsGrid(watch);
         assertTrue(start != 0, "some lights are on");
 
         lightsPress(watch, 7);
         assertEquals(start ^ lightsPressMask(7), lightsGrid(watch), "light and neighbours switched");
-        watch.pressKey(SeikoUC2000Hardware.KEY_TRANSMIT);     // held: restart the level
+        watch.pressKey(UC2000Cpu.KEY_TRANSMIT);     // held: restart the level
         watch.runSeconds(0.8);
-        watch.releaseKey(SeikoUC2000Hardware.KEY_TRANSMIT);
+        watch.releaseKey(UC2000Cpu.KEY_TRANSMIT);
         watch.runSeconds(1);
         assertEquals(start, lightsGrid(watch), "same puzzle after the restart");
 
@@ -685,9 +688,9 @@ class UC2000WatchTest {
         byte[] image = resource("/lights.bin");
         watch.upload(image, "lights");
         finishUpload(watch);
-        press(watch, SeikoUC2000Hardware.KEY_MODE);
-        press(watch, SeikoUC2000Hardware.KEY_RIGHT, 2);       // Lights Out, level 1
-        SeikoUC2000Hardware cpu = watch.getCpu();
+        press(watch, UC2000Cpu.KEY_MODE);
+        press(watch, UC2000Cpu.KEY_RIGHT, 2);       // Lights Out, level 1
+        UC2000Cpu cpu = watch.getCpu();
 
         // main loop: "call drawCursor", then gameWait: "in RA7, SR12" (clock), ..., "in RA7, SR7" (buttons)
         int wait = -1;
@@ -721,7 +724,7 @@ class UC2000WatchTest {
         watch.clearBreakpoints();
         watch.toggleBreakpoint(wait - 1);
         watch.resume();
-        press(watch, SeikoUC2000Hardware.KEY_TRANSMIT, 1);
+        press(watch, UC2000Cpu.KEY_TRANSMIT, 1);
         assertTrue(watch.isPaused(), "stopped at the call");
         assertEquals(wait - 1, cpu.getPC());
         assertTrue(watch.stepOver(), "a call is stepped over by running");
@@ -753,7 +756,7 @@ class UC2000WatchTest {
     }
 
     /** Time of day in seconds from the firmware registers (bank 0: RA1 RA0 minutes, RB6 RB5 seconds). */
-    private static int clockSeconds(SeikoUC2000Hardware cpu) {
+    private static int clockSeconds(UC2000Cpu cpu) {
         return (cpu.getGR(0, 1) * 10 + cpu.getGR(0, 0)) * 60 + cpu.getGR(0, 14) * 10 + cpu.getGR(0, 13);
     }
 
@@ -765,10 +768,10 @@ class UC2000WatchTest {
             watch.runSeconds(2);
             watch.upload(resource(app), "app");
             finishUpload(watch);
-            press(watch, SeikoUC2000Hardware.KEY_MODE);       // title
+            press(watch, UC2000Cpu.KEY_MODE);       // title
             int before = clockSeconds(watch.getCpu());
             watch.runSeconds(10);
-            press(watch, SeikoUC2000Hardware.KEY_RIGHT, 20);  // start, play (or wait) 20 s
+            press(watch, UC2000Cpu.KEY_RIGHT, 20);  // start, play (or wait) 20 s
             int advanced = clockSeconds(watch.getCpu()) - before;
             assertTrue(advanced >= 29 && advanced <= 32, app + ": the clock advanced " + advanced + " s in 30 s");
         }

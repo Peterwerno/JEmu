@@ -16,10 +16,16 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston,
  * MA 02110-1301  USA
  */
-package org.jemu.micro;
+package org.jemu.micro.i4004;
 
 import java.util.ArrayList;
 import java.util.List;
+
+import org.jemu.micro.CPU;
+import org.jemu.micro.IO;
+import org.jemu.micro.Memory;
+import org.jemu.micro.MemoryException;
+import org.jemu.micro.OpCodeException;
 
 /**
  * This class implements the behaviour of the Intel 4004 CPU.

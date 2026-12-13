@@ -16,7 +16,7 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston,
  * MA 02110-1301  USA
  */
-package org.jemu.micro;
+package org.jemu.micro.uc2000.tools;
 
 import java.io.IOException;
 import java.io.PrintStream;
@@ -46,7 +46,7 @@ import java.util.TreeSet;
  * <p>
  * Command line:
  * <pre>
- * java -cp target/classes org.jemu.micro.UC2000Disasm [-s file.sym] [-o out.asm] [--if-present] image
+ * java -cp target/classes org.jemu.micro.uc2000.tools.UC2000Disasm [-s file.sym] [-o out.asm] [--if-present] image
  * </pre>
  */
 public final class UC2000Disasm {
@@ -297,7 +297,7 @@ public final class UC2000Disasm {
     private static String generate(int[] words, int start, boolean rom, boolean[] raw, boolean[] data,
             boolean[] reached, Map<Integer, String> labels, UC2000Symbols symbols, String title, int size) {
         StringBuilder sb = new StringBuilder();
-        sb.append("; ").append(title).append(" - disassembled by JEmu (org.jemu.micro.UC2000Disasm)\n");
+        sb.append("; ").append(title).append(" - disassembled by JEmu (org.jemu.micro.uc2000.tools.UC2000Disasm)\n");
         if (rom) {
             sb.append(";\n");
             sb.append("; The firmware of the Seiko UC-2000 is Seiko's copyrighted work. This file is\n");
@@ -306,7 +306,7 @@ public final class UC2000Disasm {
             sb.append("; generate this file again (it is overwritten).\n");
         }
         sb.append(";\n");
-        sb.append("; Assemble with: java -cp target/classes org.jemu.micro.UC2000Asm -o out.bin <this file>\n");
+        sb.append("; Assemble with: java -cp target/classes org.jemu.micro.uc2000.tools.UC2000Asm -o out.bin <this file>\n");
         sb.append("; Addresses in the comments are word addresses (as in the debugger).\n");
         sb.append("; \"(?)\" marks code that the analysis did not reach from the known entry points:\n");
         sb.append("; data, or code that is only reached through ijmr.\n\n");

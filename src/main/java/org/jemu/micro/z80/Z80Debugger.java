@@ -16,13 +16,23 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston,
  * MA 02110-1301  USA
  */
-package org.jemu.micro;
+package org.jemu.micro.z80;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.StringTokenizer;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+
+import org.jemu.micro.Debugger;
+import org.jemu.micro.IO;
+import org.jemu.micro.IllegalRegisterException;
+import org.jemu.micro.IllegalRegisterValueException;
+import org.jemu.micro.Memory;
+import org.jemu.micro.MemoryException;
+import org.jemu.micro.OpCodeException;
+import org.jemu.micro.SyntaxErrorException;
+import org.jemu.micro.debug.DebuggerGUI;
 
 /**
  * This class implements a debugger for the Z80 processor

@@ -16,13 +16,22 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston,
  * MA 02110-1301  USA
  */
-package org.jemu.micro;
+package org.jemu.micro.i4004;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.StringTokenizer;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+
+import org.jemu.micro.Debugger;
+import org.jemu.micro.IllegalRegisterException;
+import org.jemu.micro.IllegalRegisterValueException;
+import org.jemu.micro.MemoryException;
+import org.jemu.micro.OpCodeException;
+import org.jemu.micro.SyntaxErrorException;
+import org.jemu.micro.debug.DebuggerGUI;
+import org.jemu.micro.z80.Z80Debugger;
 
 /**
  * This class implements the debugger for an Intel 4004 CPU.

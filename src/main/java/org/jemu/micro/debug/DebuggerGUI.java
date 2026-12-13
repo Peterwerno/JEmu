@@ -16,7 +16,7 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston,
  * MA 02110-1301  USA
  */
-package org.jemu.micro;
+package org.jemu.micro.debug;
 
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
@@ -28,6 +28,17 @@ import javax.swing.*;
 import javax.swing.event.ListSelectionEvent;
 import javax.swing.event.ListSelectionListener;
 import javax.swing.table.*;
+
+import org.jemu.micro.Debugger;
+import org.jemu.micro.IO;
+import org.jemu.micro.IllegalRegisterException;
+import org.jemu.micro.Memory;
+import org.jemu.micro.MemoryException;
+import org.jemu.micro.OpCodeException;
+import org.jemu.micro.RAMMemoryLittleEndian;
+import org.jemu.micro.SimpleIO;
+import org.jemu.micro.SyntaxErrorException;
+import org.jemu.micro.z80.Z80Debugger;
 
 /**
  *

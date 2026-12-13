@@ -16,7 +16,7 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston,
  * MA 02110-1301  USA
  */
-package org.jemu.micro;
+package org.jemu.micro.uc2000;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -35,14 +35,14 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 /**
- * Tests for {@link SeikoUC2000Hardware}.
+ * Tests for {@link UC2000Cpu}.
  *
  * The instruction tests use small hand-assembled programs. The firmware test
  * runs the original UC-2000 ROM (src/main/resources/UC2000.rom, not part of
  * the repository) and compares the CPU state with reference states recorded
  * from Emulator2000; it is skipped if the ROM is missing.
  */
-class SeikoUC2000HardwareTest {
+class UC2000CpuTest {
 
     // --- tiny assembler -------------------------------------------------
 
@@ -64,7 +64,7 @@ class SeikoUC2000HardwareTest {
     static int BTJR(int r, int bit, int off){ return 0xE000 | (bit << 10) | (r << 5) | off; }
     static int CPJR(int r, int val, int off){ return 0xF000 | (val << 10) | (r << 5) | off; }
 
-    static SeikoUC2000Hardware cpuWith(int... program) {
+    static UC2000Cpu cpuWith(int... program) {
         byte[] rom = new byte[UC2000Memory.INTERNAL_SIZE];
         for (int i = 0; i < program.length; i++) {
             rom[2 * i] = (byte)(program[i] >> 8);
@@ -72,10 +72,10 @@ class SeikoUC2000HardwareTest {
         }
         UC2000Memory mem = new UC2000Memory();
         mem.setInternal(rom);
-        return new SeikoUC2000Hardware(mem);
+        return new UC2000Cpu(mem);
     }
 
-    static void run(SeikoUC2000Hardware cpu, int steps) {
+    static void run(UC2000Cpu cpu, int steps) {
         for (int i = 0; i < steps; i++) cpu.runNextOpCode();
     }
 
@@ -83,7 +83,7 @@ class SeikoUC2000HardwareTest {
 
     @Test
     void addSetsCarryAndWrapsToFourBits() {
-        SeikoUC2000Hardware cpu = cpuWith(LDI(1, 9), LDI(2, 8), ADD(1, 2));
+        UC2000Cpu cpu = cpuWith(LDI(1, 9), LDI(2, 8), ADD(1, 2));
         run(cpu, 3);
         assertEquals(1, cpu.getGR(0, 1));   // 9 + 8 = 17 -> 1, carry
         assertEquals(1, cpu.getFlagC());
@@ -92,7 +92,7 @@ class SeikoUC2000HardwareTest {
 
     @Test
     void adbWorksDecimal() {
-        SeikoUC2000Hardware cpu = cpuWith(LDI(1, 7), LDI(2, 5), ADB(1, 2));
+        UC2000Cpu cpu = cpuWith(LDI(1, 7), LDI(2, 5), ADB(1, 2));
         run(cpu, 3);
         assertEquals(2, cpu.getGR(0, 1));   // 7 + 5 = 12 -> 2, decimal carry
         assertEquals(1, cpu.getFlagC());
@@ -100,7 +100,7 @@ class SeikoUC2000HardwareTest {
 
     @Test
     void subSetsZeroAndBorrow() {
-        SeikoUC2000Hardware cpu = cpuWith(LDI(1, 4), LDI(2, 4), SUB(1, 2), SUB(1, 2));
+        UC2000Cpu cpu = cpuWith(LDI(1, 4), LDI(2, 4), SUB(1, 2), SUB(1, 2));
         run(cpu, 3);
         assertEquals(0, cpu.getGR(0, 1));
         assertEquals(1, cpu.getFlagZ());
@@ -114,7 +114,7 @@ class SeikoUC2000HardwareTest {
     @Test
     void incbCountsDecimalOverSeveralRegisters() {
         // r0..r1 = 99 (r0 is the low digit), INCB r0..r1 -> 00 with carry
-        SeikoUC2000Hardware cpu = cpuWith(LDI(0, 9), LDI(1, 9), INCB(0, 1));
+        UC2000Cpu cpu = cpuWith(LDI(0, 9), LDI(1, 9), INCB(0, 1));
         run(cpu, 3);
         assertEquals(0, cpu.getGR(0, 0));
         assertEquals(0, cpu.getGR(0, 1));
@@ -123,7 +123,7 @@ class SeikoUC2000HardwareTest {
 
     @Test
     void callAndReturn() {
-        SeikoUC2000Hardware cpu = cpuWith(CALL(0x010), LDI(5, 1));
+        UC2000Cpu cpu = cpuWith(CALL(0x010), LDI(5, 1));
         cpu.getMemory().writeByte(0x20, RET >> 8);  // word 0x010: RET
         cpu.getMemory().writeByte(0x21, RET & 0xFF);
         run(cpu, 1);
@@ -137,7 +137,7 @@ class SeikoUC2000HardwareTest {
     @Test
     void stackHasOnlyThreeLevels() {
         // word 0: CALL 1, word 1: CALL 2, word 2: CALL 3, word 3: CALL 4
-        SeikoUC2000Hardware cpu = cpuWith(CALL(1), CALL(2), CALL(3), CALL(4));
+        UC2000Cpu cpu = cpuWith(CALL(1), CALL(2), CALL(3), CALL(4));
         run(cpu, 4);
         assertEquals(3, cpu.getStackDepth());
         assertEquals(1, cpu.getStack(0));   // return address 0 was lost
@@ -147,7 +147,7 @@ class SeikoUC2000HardwareTest {
     @Test
     void wfeWaitsForTimerEvent() {
         // enable only the 128 machine cycle timer (mask bits are "disable")
-        SeikoUC2000Hardware cpu = cpuWith(OUTI(13, 0x7), OUTI(12, 0xF), WFE, JMP(3));
+        UC2000Cpu cpu = cpuWith(OUTI(13, 0x7), OUTI(12, 0xF), WFE, JMP(3));
         run(cpu, 3);
         assertEquals(2, cpu.getPC());       // waiting
         run(cpu, 100);
@@ -160,7 +160,7 @@ class SeikoUC2000HardwareTest {
 
     @Test
     void acknowledgingTimerClearsEvent() {
-        SeikoUC2000Hardware cpu = cpuWith(OUTI(13, 0x7), WFE, OUTI(12, 0x8), JMP(1));
+        UC2000Cpu cpu = cpuWith(OUTI(13, 0x7), WFE, OUTI(12, 0x8), JMP(1));
         run(cpu, 200);
         assertTrue(cpu.getPC() >= 1);
         cpu.setPC(2);
@@ -171,23 +171,23 @@ class SeikoUC2000HardwareTest {
 
     @Test
     void keyPressSetsStatusAndWakesCpu() {
-        SeikoUC2000Hardware cpu = cpuWith(OUTI(13, 0xF), OUTI(12, 0xF), WFE, IN(3, 7), OUTI(7, 0), JMP(5));
+        UC2000Cpu cpu = cpuWith(OUTI(13, 0xF), OUTI(12, 0xF), WFE, IN(3, 7), OUTI(7, 0), JMP(5));
         run(cpu, 10);
         assertEquals(2, cpu.getPC());       // all timers masked: waits forever
-        cpu.pressKey(SeikoUC2000Hardware.KEY_MODE);
+        cpu.pressKey(UC2000Cpu.KEY_MODE);
         assertEquals(0x8, cpu.getSR(8));    // key held
         run(cpu, 2);                        // WFE passes, IN r3, SR7
         assertEquals(0x8, cpu.getGR(0, 3));
         run(cpu, 1);                        // OUTI SR7 acknowledges
         assertEquals(0, cpu.getSR(7));
         assertEquals(0, cpu.getSR(0) & 0x4);
-        cpu.releaseKey(SeikoUC2000Hardware.KEY_MODE);
+        cpu.releaseKey(UC2000Cpu.KEY_MODE);
         assertEquals(0, cpu.getSR(8));
     }
 
     @Test
     void relativeJumpsOnBitAndValue() {
-        SeikoUC2000Hardware cpu = cpuWith(LDI(1, 0b0100), BTJR(1, 2, 5), BTJR(1, 0, 5));
+        UC2000Cpu cpu = cpuWith(LDI(1, 0b0100), BTJR(1, 2, 5), BTJR(1, 0, 5));
         run(cpu, 2);
         assertEquals(1 + 5 + 1, cpu.getPC());   // bit 2 set: jump
 
@@ -203,7 +203,7 @@ class SeikoUC2000HardwareTest {
     @Test
     void storeAndLoadExternalRam() {
         // r8..r11 = 1,2,3,4; STSM r8..r11 writes 3 bytes from register pairs
-        SeikoUC2000Hardware cpu = cpuWith(
+        UC2000Cpu cpu = cpuWith(
                 LDI(8, 1), LDI(9, 2), LDI(10, 3), LDI(11, 4),
                 PSAI(0x10), STSM(8, 11), PSAI(0x10), LDSM(16, 19));
         run(cpu, 6);
@@ -230,7 +230,7 @@ class SeikoUC2000HardwareTest {
         try (romStream) {
             mem.setInternal(romStream);
         }
-        SeikoUC2000Hardware cpu = new SeikoUC2000Hardware(mem);
+        UC2000Cpu cpu = new UC2000Cpu(mem);
 
         Map<Integer, List<int[]>> keys = new HashMap<>();
         for (String line : readLines("/uc2000/keys.txt")) {
@@ -268,7 +268,7 @@ class SeikoUC2000HardwareTest {
         }
     }
 
-    private static String state(SeikoUC2000Hardware cpu, int mcycles) {
+    private static String state(UC2000Cpu cpu, int mcycles) {
         StringBuilder sr = new StringBuilder();
         for (int i = 0; i < 16; i++) sr.append(Integer.toHexString(cpu.getSR(i)));
         StringBuilder gr = new StringBuilder();

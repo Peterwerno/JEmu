@@ -16,11 +16,13 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston,
  * MA 02110-1301  USA
  */
-package org.jemu.micro;
+package org.jemu.micro.uc2000.tools;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+
+import org.jemu.micro.SyntaxErrorException;
 
 /**
  * Single-line assembler for the Seiko UC-2000 CPU, the counterpart of
@@ -303,8 +305,15 @@ public final class UC2000Assembler {
         return v;
     }
 
-    /** Sum of terms: numbers, characters and $ (the instruction address). */
-    static int evaluate(String text, int pc) throws SyntaxErrorException {
+    /**
+     * Evaluates a sum of terms: numbers, characters and $ (the instruction address).
+     *
+     * @param text (String) the expression, e.g. "0xC00+3"
+     * @param pc (int) the word address for $
+     * @return the value
+     * @throws SyntaxErrorException if the expression is not valid
+     */
+    public static int evaluate(String text, int pc) throws SyntaxErrorException {
         String t = text.trim();
         if (t.isEmpty()) {
             throw new SyntaxErrorException("value expected");

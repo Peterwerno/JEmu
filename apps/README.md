@@ -13,14 +13,14 @@ Own applications for the Seiko UC-2000, written in UC-2000 assembler.
 
 ## Building
 
-JEmu has its own assembler, `org.jemu.micro.UC2000Asm`. It reads the source
+JEmu has its own assembler, `org.jemu.micro.uc2000.tools.UC2000Asm`. It reads the source
 format of azya52's applications for axasm (https://github.com/azya52/seiko) and
 produces the same binaries - axasm (and bash, awk, gcc) is not needed any more.
 
 ```
-java -cp target/classes org.jemu.micro.UC2000Asm apps/invaders/invaders.asm            -> apps/invaders/invaders.bin
-java -cp target/classes org.jemu.micro.UC2000Asm -o x.bin -l x.lst apps/mines/mines.asm  (with a listing)
-java -cp target/classes org.jemu.micro.UC2000Asm -d out apps                            (all .asm files below apps)
+java -cp target/classes org.jemu.micro.uc2000.tools.UC2000Asm apps/invaders/invaders.asm            -> apps/invaders/invaders.bin
+java -cp target/classes org.jemu.micro.uc2000.tools.UC2000Asm -o x.bin -l x.lst apps/mines/mines.asm  (with a listing)
+java -cp target/classes org.jemu.micro.uc2000.tools.UC2000Asm -d out apps                            (all .asm files below apps)
 ```
 
 The Maven build does this automatically: right after compiling (phase

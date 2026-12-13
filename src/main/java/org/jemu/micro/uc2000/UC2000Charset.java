@@ -16,7 +16,7 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston,
  * MA 02110-1301  USA
  */
-package org.jemu.micro;
+package org.jemu.micro.uc2000;
 
 /**
  * Character generator of the UC-2000 LCD controller: 256 glyphs of 5x7 dots.

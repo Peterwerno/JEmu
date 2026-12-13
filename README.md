@@ -14,21 +14,33 @@ mvn exec:java               # start the Seiko UC-2000 emulator (needs UC2000.rom
 ```
 
 In NetBeans (or any other IDE with Maven support) simply open the folder
-containing `pom.xml` as a project; *Run Project* starts `org.jemu.micro.UC2000Viewer`; the
-generic debugger GUI (opens a Z80 with 64 KB RAM) is `org.jemu.micro.DebuggerGUI`.
+containing `pom.xml` as a project; *Run Project* starts `org.jemu.micro.uc2000.ui.UC2000Viewer`; the
+generic debugger GUI (opens a Z80 with 64 KB RAM) is `org.jemu.micro.debug.DebuggerGUI`.
+
+Packages:
+
+| Package | Content |
+|---|---|
+| `org.jemu.micro` | base interfaces and classes: `CPU`, `Debugger`, `Memory`, `IO`, exceptions |
+| `org.jemu.micro.debug` | generic debugger GUI for every `Debugger` |
+| `org.jemu.micro.z80` | Zilog Z80 |
+| `org.jemu.micro.i4004` | Intel 4004 |
+| `org.jemu.micro.uc2000` | Seiko UC-2000 emulation: CPU, memory, LCD controller, watch |
+| `org.jemu.micro.uc2000.tools` | UC-2000 assemblers, disassemblers, symbol files |
+| `org.jemu.micro.uc2000.ui` | UC-2000 viewer, debugger window, sound |
 
 The original NetBeans 8 / Ant project files were removed in favour of the Maven build;
 they are still available in the Git history.
 
 ## Seiko UC-2000 firmware
 
-`SeikoUC2000Hardware` emulates the UC-2000 hardware and runs the original
+`UC2000Cpu` (package `org.jemu.micro.uc2000`) emulates the UC-2000 hardware and runs the original
 firmware ROM. The ROM image is not part of this repository. Copy `UC2000.rom`
 (6144 bytes) from [Emulator2000](https://github.com/azya52/Emulator2000)
 (`assets/UC2000.rom`) to `src/main/resources/UC2000.rom`; without it the
 firmware test is skipped.
 
-Run `org.jemu.micro.UC2000Viewer` (default for *Run Project*). Keys: 1/Left = SET,
+Run `org.jemu.micro.uc2000.ui.UC2000Viewer` (default for *Run Project*). Keys: 1/Left = SET,
 2/M = MODE, 3/Space = TRANSMIT, 4/Right = SELECT, +/- = contrast (sent like the
 CNT key of the UC-2200 keyboard). Applications are uploaded
 through the emulated TRANSMIT interface (menu *Application*); afterwards they
@@ -82,8 +94,8 @@ JEmu's own description of the firmware, without any firmware code. Improve the
 names and comments there - the source is generated again by every build
 (`target/firmware/UC2000.asm`, only if `UC2000.rom` is present) or by hand:
 
-    java -cp target/classes org.jemu.micro.UC2000Disasm -o firmware.asm src/main/resources/UC2000.rom
-    java -cp target/classes org.jemu.micro.UC2000Disasm -o tetris.asm target/classes/tetris.bin
+    java -cp target/classes org.jemu.micro.uc2000.tools.UC2000Disasm -o firmware.asm src/main/resources/UC2000.rom
+    java -cp target/classes org.jemu.micro.uc2000.tools.UC2000Disasm -o tetris.asm target/classes/tetris.bin
 
 The firmware is Seiko's copyrighted work: the generated source is for your own
 use and is not part of this repository (like the ROM itself).

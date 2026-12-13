@@ -16,7 +16,7 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston,
  * MA 02110-1301  USA
  */
-package org.jemu.micro;
+package org.jemu.micro.uc2000;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -121,7 +121,7 @@ class UC2000LcdControllerTest {
             mem.setInternal(romStream);
         }
         UC2000LcdController lcd = new UC2000LcdController();
-        SeikoUC2000Hardware cpu = new SeikoUC2000Hardware(mem, lcd, null, null);
+        UC2000Cpu cpu = new UC2000Cpu(mem, lcd, null, null);
 
         Map<Integer, List<int[]>> keys = new HashMap<>();
         for (String line : readLines("/uc2000/keys.txt")) {
@@ -158,7 +158,7 @@ class UC2000LcdControllerTest {
         }
     }
 
-    private static String state(int step, SeikoUC2000Hardware cpu, UC2000LcdController lcd) {
+    private static String state(int step, UC2000Cpu cpu, UC2000LcdController lcd) {
         StringBuilder ctrl = new StringBuilder();
         for (int i = 0; i < UC2000LcdController.DCTRL_COUNT; i++) ctrl.append(Integer.toHexString(lcd.getDCTRL(i)));
         StringBuilder blink = new StringBuilder();

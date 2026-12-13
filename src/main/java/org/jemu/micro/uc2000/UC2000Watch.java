@@ -16,7 +16,7 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston,
  * MA 02110-1301  USA
  */
-package org.jemu.micro;
+package org.jemu.micro.uc2000;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -26,6 +26,8 @@ import java.util.SortedSet;
 import java.util.TreeSet;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
+
+import org.jemu.micro.uc2000.tools.UC2000Disassembler;
 
 /**
  * A complete Seiko UC-2000: CPU, memory and LCD controller, plus a
@@ -47,7 +49,7 @@ import java.util.function.IntConsumer;
 public class UC2000Watch {
 
     /** Machine cycles per second (32768 Hz main clock, 8 clocks per machine cycle). */
-    public static final int MCYCLES_PER_SECOND = SeikoUC2000Hardware.MAIN_FREQ / 8;
+    public static final int MCYCLES_PER_SECOND = UC2000Cpu.MAIN_FREQ / 8;
 
     /** Key codes of the UC-2200 keyboard's CNT key (contrast). */
     public static final int CODE_CONTRAST_UP = 0x12;
@@ -58,7 +60,7 @@ public class UC2000Watch {
 
     private final UC2000Memory memory = new UC2000Memory();
     private final UC2000LcdController lcd = new UC2000LcdController();
-    private final SeikoUC2000Hardware cpu;
+    private final UC2000Cpu cpu;
 
     private final Deque<Event> events = new ArrayDeque<>();
     private Consumer<String> statusListener = s -> { };
@@ -82,7 +84,7 @@ public class UC2000Watch {
 
     public UC2000Watch(byte[] rom, UC2000Beeper beeper) {
         this.memory.setInternal(rom);
-        this.cpu = new SeikoUC2000Hardware(this.memory, this.lcd, beeper, null);
+        this.cpu = new UC2000Cpu(this.memory, this.lcd, beeper, null);
     }
 
     /**
@@ -287,7 +289,7 @@ public class UC2000Watch {
         // mark the data as an application (without this it is treated as memo text)
         t = send(t, 0x11, 100);
         t = send(t, 0x18, 100);
-        t = scheduleKey(t, SeikoUC2000Hardware.KEY_TRANSMIT);
+        t = scheduleKey(t, UC2000Cpu.KEY_TRANSMIT);
         at(t + ms(500), () -> this.statusListener.accept(
                 name + " uploaded - press MODE to find it, SELECT to start"));
     }
@@ -308,7 +310,7 @@ public class UC2000Watch {
         for (int i = 0; i < Math.abs(steps); i++) {
             t = send(t, steps > 0 ? CODE_CONTRAST_UP : CODE_CONTRAST_DOWN, 200);
         }
-        t = scheduleKey(t, SeikoUC2000Hardware.KEY_TRANSMIT);
+        t = scheduleKey(t, UC2000Cpu.KEY_TRANSMIT);
         at(t + ms(300), () -> this.statusListener.accept("Contrast " + this.lcd.getContrast()));
     }
 
@@ -319,7 +321,7 @@ public class UC2000Watch {
      * @return the time when data can be sent
      */
     private long enterStandBy(String what) {
-        long t = scheduleKey(this.cpu.getMachineCycles(), SeikoUC2000Hardware.KEY_TRANSMIT);
+        long t = scheduleKey(this.cpu.getMachineCycles(), UC2000Cpu.KEY_TRANSMIT);
         at(t += ms(500), () -> {
             if (!this.lcd.getText().contains("STAND-BY")) {
                 this.events.clear();
@@ -353,7 +355,7 @@ public class UC2000Watch {
     // Access
     // ------------------------------------------------------------------
 
-    public SeikoUC2000Hardware getCpu() {
+    public UC2000Cpu getCpu() {
         return this.cpu;
     }
 

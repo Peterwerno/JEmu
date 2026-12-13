@@ -16,7 +16,7 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston,
  * MA 02110-1301  USA
  */
-package org.jemu.micro;
+package org.jemu.micro.uc2000.ui;
 
 import java.awt.BorderLayout;
 import java.awt.Color;
@@ -56,6 +56,14 @@ import javax.swing.table.AbstractTableModel;
 import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.TableColumn;
 
+import org.jemu.micro.SyntaxErrorException;
+import org.jemu.micro.uc2000.UC2000Cpu;
+import org.jemu.micro.uc2000.UC2000Memory;
+import org.jemu.micro.uc2000.UC2000Watch;
+import org.jemu.micro.uc2000.tools.UC2000Assembler;
+import org.jemu.micro.uc2000.tools.UC2000Disassembler;
+import org.jemu.micro.uc2000.tools.UC2000Symbols;
+
 /**
  * Debugger window for the Seiko UC-2000 ({@link UC2000Watch}).
  *
@@ -89,7 +97,7 @@ public final class UC2000DebuggerWindow extends JFrame {
     private static final Color CURRENT_BANK = new Color(0xE4, 0xEE, 0xFF);
 
     private final transient UC2000Watch watch;
-    private final transient SeikoUC2000Hardware cpu;
+    private final transient UC2000Cpu cpu;
     private final transient UC2000Memory memory;
 
     private final CodeModel codeModel = new CodeModel();
@@ -681,7 +689,7 @@ public final class UC2000DebuggerWindow extends JFrame {
             if (column % 2 == 0) {
                 return this.names[i];
             }
-            SeikoUC2000Hardware c = UC2000DebuggerWindow.this.cpu;
+            UC2000Cpu c = UC2000DebuggerWindow.this.cpu;
             switch (i) {
                 case 0:  return String.format("%03X", c.getPC());
                 case 1:  return "B" + c.getCB();
@@ -695,7 +703,7 @@ public final class UC2000DebuggerWindow extends JFrame {
 
         @Override
         public void setValueAt(Object value, int row, int column) {
-            SeikoUC2000Hardware c = UC2000DebuggerWindow.this.cpu;
+            UC2000Cpu c = UC2000DebuggerWindow.this.cpu;
             try {
                 String v = String.valueOf(value).trim().toUpperCase();
                 if (v.startsWith("B") && v.length() == 2) {

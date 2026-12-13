@@ -16,9 +16,11 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston,
  * MA 02110-1301  USA
  */
-package org.jemu.micro;
+package org.jemu.micro.uc2000;
 
 import java.util.function.IntConsumer;
+
+import org.jemu.micro.CPU;
 
 /**
  * Low level emulation of the Seiko UC-2000 CPU (Cal. UW01/UW02) including
@@ -39,7 +41,7 @@ import java.util.function.IntConsumer;
  *
  * @author Peter Werno
  */
-public class SeikoUC2000Hardware implements CPU {
+public class UC2000Cpu implements CPU {
 
     public static final int MAIN_FREQ = 32768;
     public static final int STACK_SIZE = 3;
@@ -88,11 +90,11 @@ public class SeikoUC2000Hardware implements CPU {
 
     private long mcyclesCounter = 0;
 
-    public SeikoUC2000Hardware(UC2000Memory memory) {
+    public UC2000Cpu(UC2000Memory memory) {
         this(memory, UC2000Lcd.NONE, UC2000Beeper.NONE, null);
     }
 
-    public SeikoUC2000Hardware(UC2000Memory memory, UC2000Lcd lcd, UC2000Beeper beeper, IntConsumer transmitter) {
+    public UC2000Cpu(UC2000Memory memory, UC2000Lcd lcd, UC2000Beeper beeper, IntConsumer transmitter) {
         this.memory = memory;
         this.lcd = lcd != null ? lcd : UC2000Lcd.NONE;
         this.beeper = beeper != null ? beeper : UC2000Beeper.NONE;

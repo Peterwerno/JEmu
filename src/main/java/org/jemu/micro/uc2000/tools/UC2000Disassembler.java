@@ -16,10 +16,10 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston,
  * MA 02110-1301  USA
  */
-package org.jemu.micro;
+package org.jemu.micro.uc2000.tools;
 
 /**
- * Disassembler for the Seiko UC-2000 CPU ({@link SeikoUC2000Hardware}).
+ * Disassembler for the Seiko UC-2000 CPU ({@link UC2000Cpu}).
  *
  * The syntax follows azya52's instruction set documentation
  * (https://github.com/azya52/seiko/wiki/Instruction-Set) and the
