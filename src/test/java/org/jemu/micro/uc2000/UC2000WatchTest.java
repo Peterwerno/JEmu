@@ -53,6 +53,7 @@ class UC2000WatchTest {
         {"/ships.bin", "SCHIFFE"},
         {"/mastermind.bin", "MASTERMIND"},
         {"/lights.bin", "LIGHTS OUT"},
+        {"/frog.bin", "FROSCH"},
     };
 
     private UC2000Watch watch() throws IOException {
@@ -755,6 +756,102 @@ class UC2000WatchTest {
         }
     }
 
+    /** Character on the LCD (row 0..3, column 0..9). */
+    private static int lcdChar(UC2000Watch watch, int row, int col) {
+        return ((UC2000LcdController)watch.getLcd()).getDDRAM(row * 10 + col);
+    }
+
+    private static UC2000Watch frogStart(UC2000Watch watch) throws IOException {
+        watch.runSeconds(2);
+        watch.upload(resource("/frog.bin"), "frog");
+        finishUpload(watch);
+        press(watch, UC2000Cpu.KEY_MODE);
+        assertTrue(watch.getLcd().getText().contains("FROSCH"), watch.getLcd().getText());
+        press(watch, UC2000Cpu.KEY_RIGHT, 0.5);
+        assertTrue(watch.getLcd().getText().contains("LEVEL 1"), watch.getLcd().getText());
+        watch.runSeconds(2);
+        assertEquals(0xFF, lcdChar(watch, 0, 0), "hedge");
+        return watch;
+    }
+
+    /** One frame of a simple Froschsprung player: returns the key to press or -1. */
+    private static int frogMove(UC2000Watch watch) {
+        UC2000Cpu cpu = watch.getCpu();
+        int fx = cpu.getGR(3, 11);
+        int fy = cpu.getGR(3, 12);
+        int homes = cpu.getGR(3, 14) | cpu.getGR(3, 15) << 4;
+        int hole = -1;
+        for (int i = 0, best = 99; i < 5; i++) {
+            if ((homes >> i & 1) == 0 && Math.abs(2 * i + 1 - fx) < best) {
+                best = Math.abs(2 * i + 1 - fx);
+                hole = 2 * i + 1;
+            }
+        }
+        if (fy == 3) {
+            if (hole != fx) {
+                return hole > fx ? UC2000Cpu.KEY_RIGHT : UC2000Cpu.KEY_LEFT;
+            }
+            boolean free = lcdChar(watch, 2, fx) == 0x20 && (fx < 1 || lcdChar(watch, 2, fx - 1) == 0x20)
+                    && (fx < 2 || lcdChar(watch, 2, fx - 2) == 0x20);
+            return free ? UC2000Cpu.KEY_TRANSMIT : -1;
+        }
+        if (fy == 2) {
+            boolean danger = fx > 0 && lcdChar(watch, 2, fx - 1) != 0x20;
+            if (lcdChar(watch, 1, fx) == 0xF1 && (fx == hole || danger)) {
+                return UC2000Cpu.KEY_TRANSMIT;
+            }
+            return danger && fx < 9 && lcdChar(watch, 2, fx + 1) == 0x20 ? UC2000Cpu.KEY_RIGHT : -1;
+        }
+        if (fy == 1) {
+            if (fx == hole) {
+                return UC2000Cpu.KEY_TRANSMIT;
+            }
+            if (hole > fx && lcdChar(watch, 1, fx + 1) == 0xF1) {
+                return UC2000Cpu.KEY_RIGHT;
+            }
+            if (hole < fx && lcdChar(watch, 1, fx - 1) == 0xF1) {
+                return UC2000Cpu.KEY_LEFT;
+            }
+        }
+        return -1;
+    }
+
+    @Test
+    void froschsprungFillsTheHolesAndReachesTheNextLevel() throws IOException {
+        UC2000Watch watch = frogStart(watch());
+        UC2000Cpu cpu = watch.getCpu();
+        long end = watch.getMachineCycles() + 60L * UC2000Watch.MCYCLES_PER_SECOND;
+        while (watch.getMachineCycles() < end && cpu.getGR(3, 28) < 2 && cpu.getGR(3, 27) > 0) {
+            watch.runSeconds(1 / 16.0);
+            int key = frogMove(watch);
+            if (key >= 0) {
+                watch.pressKey(key);
+                watch.runSeconds(1 / 16.0);
+                watch.releaseKey(key);
+            }
+        }
+        assertEquals(2, cpu.getGR(3, 28), "level 2 not reached within 60 s");
+        // 5 holes + 5 bonus, BCD in tens
+        assertTrue(cpu.getGR(3, 25) >= 1, "score " + cpu.getGR(3, 25) + cpu.getGR(3, 24) + "0");
+
+        watch.runSeconds(3);                          // level screen
+        press(watch, UC2000Cpu.KEY_MODE);
+        assertTrue(watch.getLcd().getText().contains("ALARM"), watch.getLcd().getText());
+    }
+
+    @Test
+    void froschsprungCarCostsALife() throws IOException {
+        UC2000Watch watch = frogStart(watch());
+        UC2000Cpu cpu = watch.getCpu();
+        assertEquals(3, cpu.getGR(3, 27));
+        long end = watch.getMachineCycles() + 10L * UC2000Watch.MCYCLES_PER_SECOND;
+        while (watch.getMachineCycles() < end && lcdChar(watch, 2, 4) == 0x20) {
+            watch.runSeconds(1 / 32.0);
+        }
+        press(watch, UC2000Cpu.KEY_TRANSMIT, 1.5);   // jump into the car
+        assertEquals(2, cpu.getGR(3, 27), "one life lost");
+    }
+
     /** Time of day in seconds from the firmware registers (bank 0: RA1 RA0 minutes, RB6 RB5 seconds). */
     private static int clockSeconds(UC2000Cpu cpu) {
         return (cpu.getGR(0, 1) * 10 + cpu.getGR(0, 0)) * 60 + cpu.getGR(0, 14) * 10 + cpu.getGR(0, 13);
@@ -763,7 +860,7 @@ class UC2000WatchTest {
     @Test
     void clockKeepsRunningDuringTheGames() throws IOException {
         for (String app : new String[] {"/invaders.bin", "/connect4.bin", "/mines.bin", "/ships.bin",
-            "/mastermind.bin", "/lights.bin"}) {
+            "/mastermind.bin", "/lights.bin", "/frog.bin"}) {
             UC2000Watch watch = watch();
             watch.runSeconds(2);
             watch.upload(resource(app), "app");

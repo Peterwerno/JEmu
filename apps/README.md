@@ -10,6 +10,7 @@ Own applications for the Seiko UC-2000, written in UC-2000 assembler.
 | [ships](ships/ships.asm) | Schiffe versenken (Battleship) in graphic mode against the watch, both 8x8 seas at once (cells of 2x3 pixels), fleet 4/3/2/2: SET = right, SELECT = down, TRANSMIT = fire, MODE exits |
 | [mastermind](mastermind/mastermind.asm) | Mastermind in text mode: guess a 4-digit code from 1..N (N = 4..9) in 10 tries; SET = next position, SELECT = digit + 1, TRANSMIT = try, TRANSMIT held = older tries, MODE exits |
 | [lights](lights/lights.asm) | Lights Out in text mode, 5x4 lights, levels with more and more random presses: SET = right, SELECT = down, TRANSMIT = press, TRANSMIT held = restart the level, MODE exits |
+| [frog](frog/frog.asm) | Froschsprung, a Frogger-like game in text mode: cross the road and the river (on the logs) into the five holes of the hedge; faster lanes and more cars per level. SET = left, SELECT = right, TRANSMIT = jump forward, MODE exits |
 
 ## Building
 
