@@ -83,6 +83,9 @@ public final class UC2000Asm {
     /** Maximum size of an application in bytes (the whole application RAM). */
     public static final int MAX_SIZE = 0x800;
 
+    /** End of the address space (bytes); with {@code org 0} a source can describe the whole ROM. */
+    public static final int MEMORY_END = 0x2000;
+
     /** An error or warning with its position. */
     public static final class Message {
         public final String file;
@@ -250,6 +253,15 @@ public final class UC2000Asm {
         {"OS_PRINTDAY", "0xBDD"},
     };
 
+    /** The predefined firmware entry points (name to word address). */
+    static Map<String, Integer> firmwareEntryPoints() {
+        Map<String, Integer> m = new LinkedHashMap<>();
+        for (String[] f : FIRMWARE) {
+            m.put(f[0], Integer.decode(f[1]));
+        }
+        return m;
+    }
+
     private UC2000Asm(SourceReader reader, Map<String, String> defines) {
         this.reader = reader;
         for (String[] f : FIRMWARE) {
@@ -266,7 +278,7 @@ public final class UC2000Asm {
         preprocess(source, fileName, 0);
         // pass 1: labels; pass 2: code (also after errors, to report all of them)
         pass(false, null);
-        byte[] image = new byte[MAX_SIZE];
+        byte[] image = new byte[MEMORY_END];
         List<String> listing = new ArrayList<>();
         int size = pass(true, new Output(image, listing));
         sortMessages(this.errors);
@@ -649,7 +661,7 @@ public final class UC2000Asm {
             }
             if (text.isEmpty()) {
                 if (emit) {
-                    out.listing.add(listingLine(out.image, this.location, this.location, line));
+                    out.listing.add(listingLine(out.image, this.location, this.location, line, this.base));
                 }
                 continue;
             }
@@ -670,13 +682,15 @@ public final class UC2000Asm {
                     this.location = ((start + 1) & ~1) + 2;
                 }
             }
-            if (this.location > MAX_SIZE) {
-                error(String.format("the program is too large: %d bytes, the application RAM has %d", this.location, MAX_SIZE));
+            if (this.location > MEMORY_END - this.base) {
+                error(this.base == BASE
+                        ? String.format("the program is too large: %d bytes, the application RAM has %d", this.location, MAX_SIZE)
+                        : String.format("the program is too large: it ends at byte 0x%X, the memory at 0x%X", this.location + this.base, MEMORY_END));
                 this.current = null;
                 return size;
             }
             if (emit) {
-                out.listing.add(listingLine(out.image, start, this.location, line));
+                out.listing.add(listingLine(out.image, start, this.location, line, this.base));
             }
             size = Math.max(size, this.location);
         }
@@ -684,10 +698,10 @@ public final class UC2000Asm {
         return size;
     }
 
-    private static String listingLine(byte[] image, int from, int to, Line line) {
+    private static String listingLine(byte[] image, int from, int to, Line line, int base) {
         StringBuilder sb = new StringBuilder();
         if (to > from) {
-            sb.append(String.format("%03X  ", ((from & ~1) + BASE) / 2));
+            sb.append(String.format("%03X  ", ((from & ~1) + base) / 2));
             int shown = 0;
             for (int a = from; a < to && shown < 4; a++, shown++) {
                 sb.append(String.format("%02X", image[a] & 0xFF));
@@ -744,7 +758,7 @@ public final class UC2000Asm {
             case "ds": {
                 byte[] bytes = string(line);
                 if (emit) {
-                    System.arraycopy(bytes, 0, out.image, this.location, Math.min(bytes.length, MAX_SIZE - this.location));
+                    System.arraycopy(bytes, 0, out.image, this.location, Math.min(bytes.length, MEMORY_END - this.base - this.location));
                 }
                 this.location += bytes.length;
                 return;

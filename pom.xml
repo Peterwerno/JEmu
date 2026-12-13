@@ -94,6 +94,27 @@
                             </systemProperties>
                         </configuration>
                     </execution>
+                    <!-- If src/main/resources/UC2000.rom is there: disassembles the firmware
+                         with JEmu's names and comments (src/main/resources/uc2000-firmware.sym)
+                         into target/firmware/UC2000.asm. The result is generated from your own
+                         ROM and must not be distributed. -->
+                    <execution>
+                        <id>disassemble-uc2000-firmware</id>
+                        <phase>process-classes</phase>
+                        <goals>
+                            <goal>java</goal>
+                        </goals>
+                        <configuration>
+                            <mainClass>org.jemu.micro.UC2000Disasm</mainClass>
+                            <commandlineArgs>--if-present -o ${project.build.directory}/firmware/UC2000.asm ${project.basedir}/src/main/resources/UC2000.rom</commandlineArgs>
+                            <systemProperties>
+                                <systemProperty>
+                                    <key>uc2000asm.build</key>
+                                    <value>true</value>
+                                </systemProperty>
+                            </systemProperties>
+                        </configuration>
+                    </execution>
                 </executions>
             </plugin>
         </plugins>

@@ -68,6 +68,32 @@ Menu *Debug - Debugger...* (Ctrl+D) opens the debugger in a separate window:
   cursor (F4); *Debug - Pause / continue* (Ctrl+P) in the watch window.
 
 `UC2000Disassembler` and `UC2000Assembler` can also be used on their own.
+The *Note* column shows the names and comments of the firmware routines
+(from `uc2000-firmware.sym`) and the labels of a source loaded with
+*Assemble and upload source*; *Go to* accepts these names.
+
+### Firmware source
+
+`UC2000Disasm` turns the firmware ROM (or an application `.bin`) into a source
+file that `UC2000Asm` assembles back to exactly the same bytes (this is
+checked every time). Names and comments come from
+[`src/main/resources/uc2000-firmware.sym`](src/main/resources/uc2000-firmware.sym):
+JEmu's own description of the firmware, without any firmware code. Improve the
+names and comments there - the source is generated again by every build
+(`target/firmware/UC2000.asm`, only if `UC2000.rom` is present) or by hand:
+
+    java -cp target/classes org.jemu.micro.UC2000Disasm -o firmware.asm src/main/resources/UC2000.rom
+    java -cp target/classes org.jemu.micro.UC2000Disasm -o tetris.asm target/classes/tetris.bin
+
+The firmware is Seiko's copyrighted work: the generated source is for your own
+use and is not part of this repository (like the ROM itself).
+
+Symbol file format (word addresses):
+
+    0x142  TIME_TICK      ; comment at the instruction
+        ; block comment above the address (any number of lines)
+    0x190  -              ; comment only
+    0xBEB..0xBFF  data    ; words that are data, written as dw
 
 The hardware emulation is a port of Emulator2000 by azya52 (CC0); see also the
 [UC-2000 reverse engineering project](https://github.com/azya52/seiko).

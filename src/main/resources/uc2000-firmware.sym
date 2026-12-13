@@ -1,0 +1,78 @@
+# Seiko UC-2000 firmware - names and comments (JEmu's own description)
+#
+# This file contains no firmware code, only addresses and JEmu's own names and
+# comments; it is LGPL like the rest of JEmu. The disassembler
+# (org.jemu.micro.UC2000Disasm) combines it with your copy of UC2000.rom into a
+# source file, and the debugger shows the names in the column "Note".
+#
+# Format: <word address> <name or -> [; comment]
+#         indented "; ..." lines below an address: block comment above it
+#         <from>..<to> data [name] [; comment]: words that are data
+# The entry points of azya52's uc2000.inc (OS_PRINT0, OS_CLRCB, ...) are added
+# automatically when they are not named here.
+#
+# Some state: B0.RB4 = mode (0 time, 1 application/memo, 2 alarm,
+# 3 stopwatch, 4 ?, 5 busy: no display and no alarm, 9 ...);
+# B0.RD7 bit 3 = an application is loaded; B1.RB0..RB3 = which application
+# hooks (jump table at 0xC00) the firmware uses.
+
+0x000  RESET                    ; reset: status registers, clear banks B0..B3
+    ; ---------------------------------------------------------------------
+    ; Reset and main loop
+    ; ---------------------------------------------------------------------
+0x027  -                        ; SR15 bit 0 set at reset: jump to the application's entry 0xC08
+0x028  MAIN_LOOP                ; wfe: wait for an event (there are no interrupts)
+    ; The firmware has no interrupts: everything starts here. After wfe SR0
+    ; says what happened; every handler ends in EVENT_DONE.
+0x02E  DISPATCH                 ; SR0: bit 3 -> EV_SR0_3, 1 -> EV_SERIAL, 0 -> EV_TIMER, 2 -> EV_KEY
+
+0x038  EV_SERIAL                ; SR0 bit 1: serial interface / stopwatch
+0x09A  -                        ; application hook 0xC0C (if B1.RB1 bit 1)
+
+0x0CE  EV_TIMER                 ; SR0 bit 0: SR12 bit 3/2/1, bit 0 = one second
+0x0DF  -                        ; application hook 0xC04 (SR12 bit 3, if B1.RB3 bit 0)
+0x108  -                        ; application hook 0xC03 (SR12 bit 2, if B1.RB3 bit 1)
+0x119  -                        ; application hook 0xC02 (SR12 bit 1, if B1.RB3 bit 2)
+
+0x142  TIME_TICK                ; once per second: acknowledge SR12, count the time (needs CB=B0, AB=B1)
+    ; Called for the 1-second event (SR12 bit 0). Reads SR4 (seconds since
+    ; the last call, 2 bits, reading clears it) and advances the clock and
+    ; the date. Applications with their own loop call it like the firmware
+    ; at 0x74E: larb B1 / lcrb B0 / ldi RB4,5 / call 0x142 / ldi RB4,1 ...
+0x18F  -                        ; application hook 0xC01 (every second, if B1.RB3 bit 3) - return with ret
+0x190  -                        ; ret: the default of hook 0xC01
+0x1A7  COUNT_TIME               ; adds the elapsed seconds (B0 RB6/RB5 seconds, RA1/RA0 minutes, RA2 hours ...)
+
+0x1D8  EV_KEY                   ; SR0 bit 2: keys; SR7 pressed (acknowledged here), SR8 held
+    ; SR7/SR8 bits: 0 SET, 1 SELECT, 2 TRANSMIT, 3 MODE.
+0x1ED  KEY_MODE                 ; MODE: next mode
+0x226  -                        ; application hook 0xC00 (if B1.RB0 bit 3): the application is reached in the MODE cycle (start)
+0x227  APP_RETURN               ; applications jump here to continue the MODE key in the firmware
+0x242  -                        ; application hook 0xC05: MODE (if B1.RB2 bit 3)
+0x243  APP_EXIT                 ; default of hook 0xC05: leave the application (jmp here after call 0x7EF)
+0x245  KEY_TRANSMIT             ; TRANSMIT
+0x282  -                        ; application hook 0xC06: TRANSMIT (if B1.RB2 bit 2)
+0x285  KEY_SELECT               ; SELECT
+0x2A8  -                        ; application hook 0xC09: SELECT while another key is held (if B1.RB1 bit 3)
+0x2DE  -                        ; application hook 0xC07: SELECT (if B1.RB2 bit 1)
+0x2E1  KEY_SET                  ; SET
+0x306  -                        ; application hook 0xC0A: SET while another key is held (if B1.RB1 bit 3)
+0x382  -                        ; application hook 0xC08: SET (if B1.RB2 bit 0)
+
+0x385  EV_SR0_3                 ; SR0 bit 3: reads SR1
+0x39B  -                        ; application hook 0xC0B (if B1.RB1 bit 2)
+
+0x48C  -                        ; calls the application at 0xC0E
+0x541  -                        ; calls the application at 0xC0E
+
+0x74E  -                        ; the firmware's own call of TIME_TICK in a waiting loop (the model for applications)
+
+0x7EF  LCD_AUTO_ON              ; LCD register 0x78 = 1: automatic redraw on (before APP_EXIT)
+0x7F2  LCD_AUTO_OFF             ; LCD register 0x78 = 0: automatic redraw off
+0x7F5  -                        ; SR13 &= 0xB
+0x7F9  -                        ; SR13 &= 0x7
+
+0x969  EVENT_DONE               ; end of every event handler: display update, back to MAIN_LOOP
+0x98E  -                        ; application hook 0xC0D (if B1.RB1 bit 0)
+
+0xBEB  -                        ; unused rest of the ROM: jmp RESET

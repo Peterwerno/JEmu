@@ -104,6 +104,7 @@ public final class UC2000DebuggerWindow extends JFrame {
     private final JCheckBox followPc = new JCheckBox("Follow PC", true);
     private final JButton runButton = new JButton();
     private transient Map<String, Integer> labels = Map.of();
+    private final transient UC2000Symbols firmware = UC2000Symbols.firmware();
     private transient Map<Integer, String> labelAt = Map.of();
 
     private int lastPc = -1;
@@ -451,6 +452,9 @@ public final class UC2000DebuggerWindow extends JFrame {
         try {
             String text = this.gotoField.getText().trim();
             Integer label = this.labels.get(text);
+            if (label == null) {
+                label = this.firmware.getAddresses().get(text);
+            }
             int a = label != null ? label : UC2000Assembler.evaluate(text, this.cpu.getPC());
             if (a < 0 || a > 0xFFF) {
                 throw new SyntaxErrorException("address 0x000..0xFFF expected");
@@ -563,7 +567,21 @@ public final class UC2000DebuggerWindow extends JFrame {
                 case 3:  return UC2000Disassembler.disassemble(op, row);
                 default:
                     if (row < 0xC00) {
-                        return "ROM " + UC2000Disassembler.comment(op);
+                        UC2000Symbols fw = UC2000DebuggerWindow.this.firmware;
+                        String fname = fw.getNames().get(row);
+                        String fcomment = fw.getComments().get(row);
+                        StringBuilder note = new StringBuilder("ROM");
+                        if (fname != null) {
+                            note.append(' ').append(fname).append(':');
+                        }
+                        String c = UC2000Disassembler.comment(op);
+                        if (!c.isEmpty()) {
+                            note.append("  ").append(c);
+                        }
+                        if (fcomment != null) {
+                            note.append("  ").append(fcomment);
+                        }
+                        return note.toString();
                     }
                     String name = UC2000DebuggerWindow.this.labelAt.get(row);
                     String comment = UC2000Disassembler.comment(op);
