@@ -23,6 +23,20 @@ java -cp target/classes org.jemu.micro.UC2000Asm -o x.bin -l x.lst apps/mines/mi
 java -cp target/classes org.jemu.micro.UC2000Asm -d out apps                            (all .asm files below apps)
 ```
 
+The Maven build does this automatically: right after compiling (phase
+`process-classes`) it assembles every `.asm` file below `apps` into
+`target/classes/<name>.bin`, where the viewer menu *Application* and the tests
+find it. The `.bin` files of the own applications are therefore not in git; a
+new application only needs its source in `apps/<name>/<name>.asm` (and an entry
+in `UC2000Viewer`'s menu list). An assembly error stops the build.
+
+For trying out a change there is no need to build at all: the viewer menu
+*Application → Assemble and upload source (.asm)...* assembles a source file and
+uploads it to the watch (an application that is running is left with MODE
+first). Errors and warnings are shown with file and line; *Reload* (Ctrl+R)
+assembles and uploads the same file again after the next edit. The labels of
+the source appear in the debugger's column *Note*, and *Go to* accepts them.
+
 Errors name the file and line, e.g. `ships.asm:182: btjr: target playerFire is
 33 instructions ahead, at most 31 are possible (use a jmp in between)`.
 

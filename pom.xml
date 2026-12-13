@@ -71,6 +71,30 @@
                 <groupId>org.codehaus.mojo</groupId>
                 <artifactId>exec-maven-plugin</artifactId>
                 <version>3.6.3</version>
+                <executions>
+                    <!-- Assembles the own UC-2000 applications (apps/**/*.asm) with JEmu's
+                         assembler into target/classes, right after compiling, so the viewer
+                         and the tests find them as /name.bin. mainClass and commandlineArgs
+                         are set explicitly because NetBeans passes exec.mainClass/exec.args
+                         for "Run". -->
+                    <execution>
+                        <id>assemble-uc2000-apps</id>
+                        <phase>process-classes</phase>
+                        <goals>
+                            <goal>java</goal>
+                        </goals>
+                        <configuration>
+                            <mainClass>org.jemu.micro.UC2000Asm</mainClass>
+                            <commandlineArgs>-d ${project.build.outputDirectory} ${project.basedir}/apps</commandlineArgs>
+                            <systemProperties>
+                                <systemProperty>
+                                    <key>uc2000asm.build</key>
+                                    <value>true</value>
+                                </systemProperty>
+                            </systemProperties>
+                        </configuration>
+                    </execution>
+                </executions>
             </plugin>
         </plugins>
     </build>

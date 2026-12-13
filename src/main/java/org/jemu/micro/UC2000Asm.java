@@ -1602,6 +1602,10 @@ public final class UC2000Asm {
     public static void main(String[] args) {
         int code = run(args, System.out);
         if (code != 0) {
+            if (Boolean.getBoolean("uc2000asm.build")) {
+                // inside the Maven build (exec:java): fail the build without ending the JVM
+                throw new IllegalStateException("UC-2000 assembly failed, see the messages above");
+            }
             System.exit(code);
         }
     }

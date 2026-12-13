@@ -30,6 +30,8 @@ import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.util.HashMap;
+import java.util.Map;
 import javax.swing.AbstractAction;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
@@ -101,6 +103,8 @@ public final class UC2000DebuggerWindow extends JFrame {
     private final JTextField gotoField = new JTextField(6);
     private final JCheckBox followPc = new JCheckBox("Follow PC", true);
     private final JButton runButton = new JButton();
+    private transient Map<String, Integer> labels = Map.of();
+    private transient Map<Integer, String> labelAt = Map.of();
 
     private int lastPc = -1;
 
@@ -428,9 +432,26 @@ public final class UC2000DebuggerWindow extends JFrame {
         refresh(false);
     }
 
+    /**
+     * Sets the labels of the application source (name to word address), as
+     * {@link UC2000Asm.Result#getLabels()} delivers them: they are shown in
+     * the column "Note" and can be entered in "Go to".
+     */
+    public void setLabels(Map<String, Integer> labels) {
+        this.labels = labels == null ? Map.of() : Map.copyOf(labels);
+        Map<Integer, String> at = new HashMap<>();
+        for (Map.Entry<String, Integer> e : this.labels.entrySet()) {
+            at.merge(e.getValue(), e.getKey(), (x, y) -> x.compareTo(y) <= 0 ? x + ", " + y : y + ", " + x);
+        }
+        this.labelAt = at;
+        this.codeModel.fireTableDataChanged();
+    }
+
     private void gotoAddress() {
         try {
-            int a = UC2000Assembler.evaluate(this.gotoField.getText(), this.cpu.getPC());
+            String text = this.gotoField.getText().trim();
+            Integer label = this.labels.get(text);
+            int a = label != null ? label : UC2000Assembler.evaluate(text, this.cpu.getPC());
             if (a < 0 || a > 0xFFF) {
                 throw new SyntaxErrorException("address 0x000..0xFFF expected");
             }
@@ -540,8 +561,13 @@ public final class UC2000DebuggerWindow extends JFrame {
                 case 1:  return String.format("%03X", row);
                 case 2:  return String.format("%04X", op);
                 case 3:  return UC2000Disassembler.disassemble(op, row);
-                default: return row < 0xC00 ? "ROM " + UC2000Disassembler.comment(op)
-                                            : UC2000Disassembler.comment(op);
+                default:
+                    if (row < 0xC00) {
+                        return "ROM " + UC2000Disassembler.comment(op);
+                    }
+                    String name = UC2000DebuggerWindow.this.labelAt.get(row);
+                    String comment = UC2000Disassembler.comment(op);
+                    return name == null ? comment : name + ":   " + comment;
             }
         }
 

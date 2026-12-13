@@ -40,7 +40,8 @@ mode, against the watch or two players), **Minensuche** (Minesweeper),
 **Schiffe versenken** (Battleship, graphic mode, against the watch),
 **Mastermind** and **Lights Out**. They are written in UC-2000 assembler and
 built with JEmu's own assembler `UC2000Asm` (compatible with azya52's axasm
-sources); see apps/README.md.
+sources) during the Maven build; the viewer can also assemble and upload a
+source directly (*Application → Assemble and upload source*); see apps/README.md.
 
 Built-in applications: the original Seiko applications (Tetris is azya52's
 homebrew) plus the homebrew programs *The Platformer*, *FacePack* (watch faces,

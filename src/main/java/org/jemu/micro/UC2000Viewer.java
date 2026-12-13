@@ -36,6 +36,8 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Map;
 
 import javax.swing.BorderFactory;
 import javax.swing.JFileChooser;
@@ -46,6 +48,8 @@ import javax.swing.JMenuBar;
 import javax.swing.JMenuItem;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
+import javax.swing.JScrollPane;
+import javax.swing.JTextArea;
 import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
 import javax.swing.Timer;
@@ -121,6 +125,12 @@ public class UC2000Viewer {
     private JFrame frame;
 
     private UC2000DebuggerWindow debugger;
+    private final JMenuItem reloadItem = new JMenuItem("Reload source");
+    private Path lastSource;
+    private Map<String, Integer> labels = Map.of();
+    private byte[] pendingImage;
+    private String pendingName;
+    private long pendingSince;
 
     private long lastNanos;
     private double targetMcycles;
@@ -170,6 +180,13 @@ public class UC2000Viewer {
         JMenuItem fromFile = new JMenuItem("Upload from file...");
         fromFile.addActionListener(e -> uploadFile());
         apps.add(fromFile);
+        JMenuItem fromSource = new JMenuItem("Assemble and upload source (.asm)...");
+        fromSource.addActionListener(e -> chooseSource());
+        apps.add(fromSource);
+        this.reloadItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_R, InputEvent.CTRL_DOWN_MASK));
+        this.reloadItem.setEnabled(false);
+        this.reloadItem.addActionListener(e -> assembleAndUpload(this.lastSource));
+        apps.add(this.reloadItem);
 
         JMenu display = new JMenu("Display");
         JMenuItem more = new JMenuItem("Contrast +   (key +)");
@@ -203,12 +220,119 @@ public class UC2000Viewer {
         return bar;
     }
 
+    private void chooseSource() {
+        JFileChooser chooser = new JFileChooser();
+        if (this.lastSource != null) {
+            chooser.setCurrentDirectory(this.lastSource.toFile().getParentFile());
+        }
+        else if (Files.isDirectory(Path.of("apps"))) {
+            chooser.setCurrentDirectory(new File("apps"));         // started from the project directory
+        }
+        chooser.setFileFilter(new FileNameExtensionFilter("UC-2000 assembler sources (*.asm)", "asm"));
+        if (chooser.showOpenDialog(this.frame) != JFileChooser.APPROVE_OPTION) {
+            return;
+        }
+        assembleAndUpload(chooser.getSelectedFile().toPath());
+    }
+
+    /**
+     * Assembles a source file with {@link UC2000Asm} and uploads it; shows the
+     * errors (with line numbers) instead if there are any. The labels go to
+     * the debugger.
+     */
+    private void assembleAndUpload(Path file) {
+        if (file == null) {
+            return;
+        }
+        this.lastSource = file;
+        this.reloadItem.setText("Reload " + file.getFileName());
+        this.reloadItem.setEnabled(true);
+        UC2000Asm.Result result;
+        try {
+            result = UC2000Asm.assemble(file, null);
+        }
+        catch (IOException ex) {
+            this.message = "Cannot read " + file + ": " + ex.getMessage();
+            return;
+        }
+        if (!result.isOk() || !result.getWarnings().isEmpty()) {
+            showMessages(file, result);
+        }
+        if (!result.isOk()) {
+            this.message = file.getFileName() + ": " + result.getErrors().size() + " error(s), nothing uploaded";
+            return;
+        }
+        setLabels(result.getLabels());
+        if (applicationRunning()) {
+            // an upload needs the firmware: leave the application with MODE first
+            this.watch.pressKey(SeikoUC2000Hardware.KEY_MODE);
+            this.pendingImage = result.getImage();
+            this.pendingName = file.getFileName().toString();
+            this.pendingSince = this.watch.getMachineCycles();
+            this.message = "Leaving the application ...";
+            return;
+        }
+        startUpload(result.getImage(), file.getFileName().toString());
+    }
+
+    /** True while an uploaded application runs (firmware mode 1 with an application in RAM). */
+    private boolean applicationRunning() {
+        return this.watch.getCpu().getGR(0, 12) == 1
+                && (this.watch.getMemory().getOpcode(0xC00) & 0xF000) == 0xC000;
+    }
+
+    /** Called every frame: finishes "leave the application, then upload". */
+    private void pendingUpload() {
+        if (this.pendingImage == null) {
+            return;
+        }
+        long held = this.watch.getMachineCycles() - this.pendingSince;
+        if (held > MCYCLES_PER_SECOND / 8) {
+            this.watch.releaseKey(SeikoUC2000Hardware.KEY_MODE);
+        }
+        if (held > MCYCLES_PER_SECOND / 2 && !applicationRunning()) {
+            byte[] image = this.pendingImage;
+            this.pendingImage = null;
+            startUpload(image, this.pendingName);
+        }
+        else if (held > 3L * MCYCLES_PER_SECOND) {
+            this.pendingImage = null;
+            this.message = "The application did not end - leave it with MODE and press Ctrl+R";
+        }
+    }
+
+    private void showMessages(Path file, UC2000Asm.Result result) {
+        StringBuilder sb = new StringBuilder();
+        for (UC2000Asm.Message m : result.getErrors()) {
+            sb.append(m).append('\n');
+        }
+        for (UC2000Asm.Message m : result.getWarnings()) {
+            sb.append(m).append('\n');
+        }
+        JTextArea text = new JTextArea(sb.toString(), Math.min(20, result.getErrors().size()
+                + result.getWarnings().size() + 1), 90);
+        text.setEditable(false);
+        text.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 12));
+        String title = result.isOk() ? file.getFileName() + ": warnings" : file.getFileName() + ": errors";
+        JOptionPane.showMessageDialog(this.frame, new JScrollPane(text), title,
+                result.isOk() ? JOptionPane.WARNING_MESSAGE : JOptionPane.ERROR_MESSAGE);
+    }
+
+    /** Labels of the uploaded source (empty for binaries) for the debugger. */
+    private void setLabels(Map<String, Integer> labels) {
+        this.labels = labels;
+        if (this.debugger != null) {
+            this.debugger.setLabels(labels);
+        }
+    }
+
     private void uploadResource(String name, String resource) {
         try (InputStream in = UC2000Viewer.class.getResourceAsStream(resource)) {
             if (in == null) {
                 this.message = name + " not found (" + resource + ")";
                 return;
             }
+            setLabels(Map.of());
             startUpload(in.readAllBytes(), name);
         }
         catch (IOException ex) {
@@ -224,6 +348,7 @@ public class UC2000Viewer {
         }
         File file = chooser.getSelectedFile();
         try {
+            setLabels(Map.of());
             startUpload(Files.readAllBytes(file.toPath()), file.getName());
         }
         catch (IOException ex) {
@@ -246,6 +371,7 @@ public class UC2000Viewer {
     private void showDebugger() {
         if (this.debugger == null) {
             this.debugger = new UC2000DebuggerWindow(this.watch);
+            this.debugger.setLabels(this.labels);
         }
         this.debugger.setVisible(true);
         this.debugger.toFront();
@@ -273,6 +399,7 @@ public class UC2000Viewer {
             this.targetMcycles = Math.max(this.targetMcycles, this.watch.getMachineCycles())
                     + elapsed * MCYCLES_PER_SECOND * speed;
             this.watch.runUntil((long)this.targetMcycles);
+            pendingUpload();
         }
 
         this.status.setText(String.format("PC %03X   %s%s", this.watch.getCpu().getPC(),
