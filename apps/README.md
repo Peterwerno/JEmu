@@ -13,21 +13,43 @@ Own applications for the Seiko UC-2000, written in UC-2000 assembler.
 
 ## Building
 
-The programs are assembled with **axasm** and the UC-2000 instruction set
-definition `uc2000.inc` from azya52's reverse engineering project
-(https://github.com/azya52/seiko, folder `axasm`; axasm is GPL-3.0 and therefore
-not part of this repository). Requirements: bash, awk and gcc.
+JEmu has its own assembler, `org.jemu.micro.UC2000Asm`. It reads the source
+format of azya52's applications for axasm (https://github.com/azya52/seiko) and
+produces the same binaries - axasm (and bash, awk, gcc) is not needed any more.
 
 ```
-git clone https://github.com/azya52/seiko
-seiko/axasm/axasm -o invaders.bin apps/invaders/invaders.asm
-cp invaders.bin src/main/resources/invaders.bin
+java -cp target/classes org.jemu.micro.UC2000Asm apps/invaders/invaders.asm            -> apps/invaders/invaders.bin
+java -cp target/classes org.jemu.micro.UC2000Asm -o x.bin -l x.lst apps/mines/mines.asm  (with a listing)
+java -cp target/classes org.jemu.micro.UC2000Asm -d out apps                            (all .asm files below apps)
 ```
 
-Note: axasm passes instruction arguments unparenthesized into C macros, so
-write expressions in full parentheses (`ldi a2, ((BOARD >> 8) & 0x0F)`), and
-put comments of `##define` lines on a separate line. axasm drops the last byte
-of the output file, so end the source with a dummy `ds "  "`.
+Errors name the file and line, e.g. `ships.asm:182: btjr: target playerFire is
+33 instructions ahead, at most 31 are possible (use a jmp in between)`.
+
+Source format (as for axasm):
+
+- one instruction per line, operands separated by commas, comments after `;`
+- labels `name:`; `##define NAME value`, `##define NAME(a, b) expression`,
+  `##undef`, `##ifdef`/`##ifndef`/`##else`/`##endif`, `##include "file"`
+- operands are C expressions (`((BOARD >> 8) & 0x0F)`, `RC6 % 8`, `'A'`,
+  `0b0100`); registers RA0..RD7, SR0..SR15, banks B0..B3; the firmware entry
+  points of azya52's `uc2000.inc` (`OS_PRINT0` = 0xBD0 etc.) are predefined
+- labels and `$` are byte offsets in the application RAM; jumps and calls
+  turn them into word addresses, plain numbers (`call 0x243`) stay as they are;
+  `jmp $+4` skips one instruction
+- btjr/cpjr/cpfjr take a label or the raw offset (`btjr t0, 0, +1` skips one
+  instruction)
+- `ds "text"` (escapes `\x21` etc.), `db 1, 2`, `dw 0x1234`, `org`
+
+Write operands with low-priority operators (`&`, `|`, `^`) in parentheses: axasm
+inserts operands into C macros without parentheses, so `ldi r, x & 0x0F`
+becomes `... | (x & 0x0F << 1)`. UC2000Asm reproduces this (azya52's Platformer
+depends on it) and prints a warning.
+
+Unlike axasm, UC2000Asm keeps the last byte of an image with an odd size (the
+`ds "  "` at the end of the sources is not needed any more), relative jumps to
+labels in the first 32 bytes work, and a conditional jump into another 1K
+page is an error.
 
 The application then appears in the viewer menu *Application*. Instruction set
 and firmware details: https://github.com/azya52/seiko/wiki

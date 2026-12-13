@@ -734,5 +734,3 @@ strTries:
     ds "VERSUCHE"
 strCode:
     ds "CODE"
-    ;(axasm drops the last byte of the file)
-    ds "  "

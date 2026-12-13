@@ -38,8 +38,9 @@ Own applications are in [apps](apps) - currently **Space Invaders**
 (SET/SELECT move, TRANSMIT fires, MODE exits) and **Vier gewinnt** (graphic
 mode, against the watch or two players), **Minensuche** (Minesweeper),
 **Schiffe versenken** (Battleship, graphic mode, against the watch),
-**Mastermind** and **Lights Out**; see
-apps/README.md for building.
+**Mastermind** and **Lights Out**. They are written in UC-2000 assembler and
+built with JEmu's own assembler `UC2000Asm` (compatible with azya52's axasm
+sources); see apps/README.md.
 
 Built-in applications: the original Seiko applications (Tetris is azya52's
 homebrew) plus the homebrew programs *The Platformer*, *FacePack* (watch faces,

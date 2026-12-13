@@ -569,5 +569,3 @@ strNext:
     ds "WEITER"
 strStart:
     ds "START"
-    ;(axasm drops the last byte of the file)
-    ds "  "

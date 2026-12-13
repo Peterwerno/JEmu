@@ -1044,5 +1044,3 @@ strWait3:
     ds "PLATZIERT"
 strShots:
     ds "SCHUESSE"
-    ;(axasm drops the last byte of the file)
-    ds "  "
