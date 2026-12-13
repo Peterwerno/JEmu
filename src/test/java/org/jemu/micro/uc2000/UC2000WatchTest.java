@@ -54,6 +54,7 @@ class UC2000WatchTest {
         {"/mastermind.bin", "MASTERMIND"},
         {"/lights.bin", "LIGHTS OUT"},
         {"/frog.bin", "FROSCH"},
+        {"/hangman.bin", "GALGEN"},
     };
 
     private UC2000Watch watch() throws IOException {
@@ -852,6 +853,77 @@ class UC2000WatchTest {
         assertEquals(2, cpu.getGR(3, 27), "one life lost");
     }
 
+    /** The current Galgenmaennchen word from RAM (address in bank 3 RB0..RB2). */
+    private static String hangmanWord(UC2000Watch watch) {
+        UC2000Cpu cpu = watch.getCpu();
+        int a = cpu.getGR(3, 8) | cpu.getGR(3, 9) << 4 | cpu.getGR(3, 10) << 8;
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < 8; i++) {
+            sb.append((char)watch.getMemory().readByte(0x1800 + a + i));
+        }
+        return sb.toString().trim();
+    }
+
+    /** Selects a letter with SET/SELECT and guesses it with TRANSMIT. */
+    private static void hangmanGuess(UC2000Watch watch, char letter) {
+        UC2000Cpu cpu = watch.getCpu();
+        for (int n = 0; n < 30; n++) {
+            int current = cpu.getGR(3, 16) | cpu.getGR(3, 17) << 4;
+            if (current == letter) {
+                break;
+            }
+            press(watch, (letter - current + 26) % 26 <= 13 ? UC2000Cpu.KEY_RIGHT : UC2000Cpu.KEY_LEFT, 0.15);
+        }
+        press(watch, UC2000Cpu.KEY_TRANSMIT, 0.4);
+    }
+
+    @Test
+    void galgenmaennchenSolveAndLose() throws IOException {
+        UC2000Watch watch = watch();
+        watch.runSeconds(2);
+        watch.upload(resource("/hangman.bin"), "hangman");
+        finishUpload(watch);
+        press(watch, UC2000Cpu.KEY_MODE);
+        assertTrue(watch.getLcd().getText().contains("GALGEN"), watch.getLcd().getText());
+        press(watch, UC2000Cpu.KEY_RIGHT, 0.5);
+        UC2000Cpu cpu = watch.getCpu();
+        String word = hangmanWord(watch);
+        assertTrue(word.matches("[A-Z]{4,8}"), word);
+        assertEquals("_".repeat(word.length()), watch.getLcd().getText().substring(0, word.length()));
+
+        // one wrong letter (twice: counts once), then the word
+        char wrong = 'A';
+        while (word.indexOf(wrong) >= 0) {
+            wrong++;
+        }
+        hangmanGuess(watch, wrong);
+        hangmanGuess(watch, wrong);
+        assertEquals(1, cpu.getGR(3, 18), "misses");
+        for (char ch : word.toCharArray()) {
+            hangmanGuess(watch, ch);
+        }
+        watch.runSeconds(1.5);
+        assertTrue(watch.getLcd().getText().contains("RICHTIG"), watch.getLcd().getText());
+        assertEquals(1, cpu.getGR(3, 24), "points");
+
+        // next word: seven wrong letters
+        press(watch, UC2000Cpu.KEY_RIGHT, 0.5);
+        word = hangmanWord(watch);
+        int wrongLetters = 0;
+        for (char ch = 'A'; ch <= 'Z' && wrongLetters < 7; ch++) {
+            if (word.indexOf(ch) < 0) {
+                hangmanGuess(watch, ch);
+                wrongLetters++;
+            }
+        }
+        watch.runSeconds(1.5);
+        String text = watch.getLcd().getText();
+        assertTrue(text.contains("VERLOREN") && text.startsWith(word), text);
+
+        press(watch, UC2000Cpu.KEY_MODE);
+        assertTrue(watch.getLcd().getText().contains("ALARM"), watch.getLcd().getText());
+    }
+
     /** Time of day in seconds from the firmware registers (bank 0: RA1 RA0 minutes, RB6 RB5 seconds). */
     private static int clockSeconds(UC2000Cpu cpu) {
         return (cpu.getGR(0, 1) * 10 + cpu.getGR(0, 0)) * 60 + cpu.getGR(0, 14) * 10 + cpu.getGR(0, 13);
@@ -860,7 +932,7 @@ class UC2000WatchTest {
     @Test
     void clockKeepsRunningDuringTheGames() throws IOException {
         for (String app : new String[] {"/invaders.bin", "/connect4.bin", "/mines.bin", "/ships.bin",
-            "/mastermind.bin", "/lights.bin", "/frog.bin"}) {
+            "/mastermind.bin", "/lights.bin", "/frog.bin", "/hangman.bin"}) {
             UC2000Watch watch = watch();
             watch.runSeconds(2);
             watch.upload(resource(app), "app");
