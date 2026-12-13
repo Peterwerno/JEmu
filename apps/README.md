@@ -11,6 +11,7 @@ Own applications for the Seiko UC-2000, written in UC-2000 assembler.
 | [mastermind](mastermind/mastermind.asm) | Mastermind in text mode: guess a 4-digit code from 1..N (N = 4..9) in 10 tries; SET = next position, SELECT = digit + 1, TRANSMIT = try, TRANSMIT held = older tries, MODE exits |
 | [lights](lights/lights.asm) | Lights Out in text mode, 5x4 lights, levels with more and more random presses: SET = right, SELECT = down, TRANSMIT = press, TRANSMIT held = restart the level, MODE exits |
 | [hangman](hangman/hangman.asm) | Galgenmännchen (hangman) in text mode with 64 German words of up to 8 letters; the seventh wrong letter completes the gallows, solved words in a row count as points. SET/SELECT = previous/next letter (hold to scroll), TRANSMIT = guess, MODE exits |
+| [echo](echo/echo.asm) | Echo, a Simon-like memory game in text mode with four fields, one per button in the order of the buttons (SET, MODE, TRANSMIT, SELECT - keys 1-4 in JEmu): play back the sequence, one more field each round. MODE held for two seconds ends the game; on the title and game over screens MODE exits |
 | [frog](frog/frog.asm) | Froschsprung, a Frogger-like game in text mode: cross the road and the river (on the logs) into the five holes of the hedge; faster lanes and more cars per level. SET = left, SELECT = right, TRANSMIT = jump forward, MODE exits |
 
 ## Building

@@ -99,6 +99,7 @@ public class UC2000Viewer {
         {"Lights Out (TRANSMIT lang = Level neu)", "/lights.bin"},
         {"Froschsprung (TRANSMIT = springen)", "/frog.bin"},
         {"Galgenmännchen (SET/SELECT = Buchstabe, TRANSMIT = raten)", "/hangman.bin"},
+        {"Echo (alle vier Tasten, MODE lang = Ende)", "/echo.bin"},
         // homebrew by azya52, https://github.com/azya52/seiko/tree/master/apps
         {"The Platformer", "/platformer.bin"},
         {"Watch faces (FacePack: SELECT+MODE changes face)", "/facepack.bin"},

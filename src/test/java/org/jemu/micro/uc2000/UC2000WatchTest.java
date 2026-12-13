@@ -24,10 +24,12 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
 import org.jemu.micro.SyntaxErrorException;
+import org.jemu.micro.uc2000.tools.UC2000Asm;
 import org.jemu.micro.uc2000.tools.UC2000Assembler;
 import org.jemu.micro.uc2000.tools.UC2000Disassembler;
 import org.junit.jupiter.api.Test;
@@ -55,6 +57,7 @@ class UC2000WatchTest {
         {"/lights.bin", "LIGHTS OUT"},
         {"/frog.bin", "FROSCH"},
         {"/hangman.bin", "GALGEN"},
+        {"/echo.bin", "ECHO"},
     };
 
     private UC2000Watch watch() throws IOException {
@@ -924,6 +927,60 @@ class UC2000WatchTest {
         assertTrue(watch.getLcd().getText().contains("ALARM"), watch.getLcd().getText());
     }
 
+    /** Echo: runs until the player may press (PC in the input loop, position 0, length len). */
+    private static void echoWaitForInput(UC2000Watch watch, int len, int inputFrom, int inputTo) {
+        UC2000Cpu cpu = watch.getCpu();
+        for (int i = 0; i < 2000; i++) {
+            int pc = cpu.getPC();
+            int length = cpu.getGR(3, 10) | cpu.getGR(3, 11) << 4;
+            if (pc >= inputFrom && pc < inputTo && length == len && cpu.getGR(3, 8) == 0 && cpu.getGR(3, 9) == 0) {
+                return;
+            }
+            watch.runSeconds(0.01);
+        }
+        throw new AssertionError("no input phase for length " + len);
+    }
+
+    @Test
+    void echoRepeatsTheSequenceUntilAWrongButton() throws IOException {
+        UC2000Asm.Result asm = UC2000Asm.assemble(
+                Path.of(System.getProperty("jemu.basedir", System.getProperty("user.dir")), "apps/echo/echo.asm"), null);
+        int inputFrom = asm.getLabels().get("input");
+        int inputTo = asm.getLabels().get("inputKeys");
+        int[] keys = {UC2000Cpu.KEY_LEFT, UC2000Cpu.KEY_MODE, UC2000Cpu.KEY_TRANSMIT, UC2000Cpu.KEY_RIGHT};
+
+        UC2000Watch watch = watch();
+        watch.runSeconds(2);
+        watch.upload(resource("/echo.bin"), "echo");
+        finishUpload(watch);
+        press(watch, UC2000Cpu.KEY_MODE);
+        assertTrue(watch.getLcd().getText().contains("ECHO"), watch.getLcd().getText());
+        press(watch, UC2000Cpu.KEY_RIGHT, 0.3);
+        for (int round = 1; round <= 5; round++) {
+            echoWaitForInput(watch, round, inputFrom, inputTo);
+            for (int i = 0; i < round; i++) {
+                int field = watch.getMemory().readByte(0x1F00 + i) & 0x0F;
+                press(watch, keys[field], 0.3);
+            }
+        }
+        echoWaitForInput(watch, 6, inputFrom, inputTo);
+        int field = watch.getMemory().readByte(0x1F00) & 0x0F;
+        press(watch, keys[(field + 2) % 4], 3);       // wrong (and not MODE held)
+        String text = watch.getLcd().getText();
+        assertTrue(text.contains("GAME OVER") && text.contains("RUNDEN 05") && text.contains("BESTE  05"), text);
+
+        // MODE held for two seconds ends the game, MODE then leaves it
+        press(watch, UC2000Cpu.KEY_RIGHT, 0.3);
+        echoWaitForInput(watch, 1, inputFrom, inputTo);
+        watch.pressKey(UC2000Cpu.KEY_MODE);
+        watch.runSeconds(2.5);
+        watch.releaseKey(UC2000Cpu.KEY_MODE);
+        watch.runSeconds(0.5);
+        assertTrue(watch.getLcd().getText().contains("GAME OVER"), watch.getLcd().getText());
+        press(watch, UC2000Cpu.KEY_MODE);
+        assertTrue(watch.getLcd().getText().contains("ALARM"), watch.getLcd().getText());
+    }
+
     /** Time of day in seconds from the firmware registers (bank 0: RA1 RA0 minutes, RB6 RB5 seconds). */
     private static int clockSeconds(UC2000Cpu cpu) {
         return (cpu.getGR(0, 1) * 10 + cpu.getGR(0, 0)) * 60 + cpu.getGR(0, 14) * 10 + cpu.getGR(0, 13);
@@ -932,7 +989,7 @@ class UC2000WatchTest {
     @Test
     void clockKeepsRunningDuringTheGames() throws IOException {
         for (String app : new String[] {"/invaders.bin", "/connect4.bin", "/mines.bin", "/ships.bin",
-            "/mastermind.bin", "/lights.bin", "/frog.bin", "/hangman.bin"}) {
+            "/mastermind.bin", "/lights.bin", "/frog.bin", "/hangman.bin", "/echo.bin"}) {
             UC2000Watch watch = watch();
             watch.runSeconds(2);
             watch.upload(resource(app), "app");
