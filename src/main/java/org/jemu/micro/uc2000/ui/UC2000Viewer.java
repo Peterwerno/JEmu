@@ -101,6 +101,7 @@ public class UC2000Viewer {
         {"Galgenmännchen (SET/SELECT = Buchstabe, TRANSMIT = raten)", "/hangman.bin"},
         {"Echo (alle vier Tasten, MODE lang = Ende)", "/echo.bin"},
         {"Reversi (SET/SELECT = Cursor, TRANSMIT = setzen)", "/reversi.bin"},
+        {"Snake (SET = links, SELECT = rechts drehen)", "/snake.bin"},
         // homebrew by azya52, https://github.com/azya52/seiko/tree/master/apps
         {"The Platformer", "/platformer.bin"},
         {"Watch faces (FacePack: SELECT+MODE changes face)", "/facepack.bin"},

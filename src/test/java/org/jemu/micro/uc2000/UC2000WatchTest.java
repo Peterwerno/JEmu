@@ -59,6 +59,7 @@ class UC2000WatchTest {
         {"/hangman.bin", "GALGEN"},
         {"/echo.bin", "ECHO"},
         {"/reversi.bin", "REVERSI"},
+        {"/snake.bin", "SNAKE"},
     };
 
     private UC2000Watch watch() throws IOException {
@@ -1119,6 +1120,66 @@ class UC2000WatchTest {
         assertTrue(watch.getLcd().getText().contains("ALARM"), watch.getLcd().getText());
     }
 
+    @Test
+    void snakeEatsAndHitsTheWall() throws IOException {
+        UC2000Watch watch = watch();
+        UC2000Cpu cpu = watch.getCpu();
+        UC2000LcdController lcd = (UC2000LcdController)watch.getLcd();
+        watch.runSeconds(2);
+        watch.upload(resource("/snake.bin"), "snake");
+        finishUpload(watch);
+        press(watch, UC2000Cpu.KEY_MODE);
+        assertTrue(watch.getLcd().getText().contains("SNAKE"), watch.getLcd().getText());
+        press(watch, UC2000Cpu.KEY_RIGHT, 1.2);
+
+        // a greedy player: straight, left or right, whichever is free and nearer to the food
+        int[][] d = {{1, 0}, {0, 1}, {-1, 0}, {0, -1}};
+        int lastHead = -1;
+        long end = watch.getMachineCycles() + 40L * UC2000Watch.MCYCLES_PER_SECOND;
+        while (watch.getMachineCycles() < end && cpu.getGR(3, 22) < 3) {
+            watch.runSeconds(1 / 64.0);
+            int hx = cpu.getGR(3, 8) * 5 + cpu.getGR(3, 9);
+            int hy = cpu.getGR(3, 10) * 7 + cpu.getGR(3, 11);
+            if (hx * 100 + hy == lastHead) {
+                continue;
+            }
+            lastHead = hx * 100 + hy;
+            int dir = cpu.getGR(3, 12);
+            int fx = cpu.getGR(3, 28) * 5 + cpu.getGR(3, 29);
+            int fy = cpu.getGR(3, 30) * 7 + cpu.getGR(3, 31);
+            int best = 0;
+            int bestDistance = Integer.MAX_VALUE;
+            for (int turn = -1; turn <= 1; turn++) {
+                int nd = (dir + turn + 4) % 4;
+                int nx = hx + d[nd][0];
+                int ny = hy + d[nd][1];
+                boolean food = nx == fx && ny == fy;
+                if (nx < 0 || nx >= 50 || ny < 0 || ny >= 28 || (!food && lcd.getPixelOpacity(nx, ny) > 0.5)) {
+                    continue;
+                }
+                int distance = Math.abs(nx - fx) + Math.abs(ny - fy);
+                if (distance < bestDistance) {
+                    bestDistance = distance;
+                    best = turn;
+                }
+            }
+            if (best != 0) {
+                int key = best < 0 ? UC2000Cpu.KEY_LEFT : UC2000Cpu.KEY_RIGHT;
+                watch.pressKey(key);
+                watch.runSeconds(0.03);
+                watch.releaseKey(key);
+            }
+        }
+        assertTrue(cpu.getGR(3, 22) >= 3, "food eaten: " + cpu.getGR(3, 22));
+
+        // no more steering: the snake runs into the edge
+        watch.runSeconds(20);
+        String text = watch.getLcd().getText();
+        assertTrue(text.contains("GAME OVER") && text.contains("FUTTER 0" + cpu.getGR(3, 22)), text);
+        press(watch, UC2000Cpu.KEY_MODE);
+        assertTrue(watch.getLcd().getText().contains("ALARM"), watch.getLcd().getText());
+    }
+
     /** Time of day in seconds from the firmware registers (bank 0: RA1 RA0 minutes, RB6 RB5 seconds). */
     private static int clockSeconds(UC2000Cpu cpu) {
         return (cpu.getGR(0, 1) * 10 + cpu.getGR(0, 0)) * 60 + cpu.getGR(0, 14) * 10 + cpu.getGR(0, 13);
@@ -1127,7 +1188,7 @@ class UC2000WatchTest {
     @Test
     void clockKeepsRunningDuringTheGames() throws IOException {
         for (String app : new String[] {"/invaders.bin", "/connect4.bin", "/mines.bin", "/ships.bin",
-            "/mastermind.bin", "/lights.bin", "/frog.bin", "/hangman.bin", "/echo.bin", "/reversi.bin"}) {
+            "/mastermind.bin", "/lights.bin", "/frog.bin", "/hangman.bin", "/echo.bin", "/reversi.bin", "/snake.bin"}) {
             UC2000Watch watch = watch();
             watch.runSeconds(2);
             watch.upload(resource(app), "app");
