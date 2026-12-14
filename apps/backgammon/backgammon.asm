@@ -241,6 +241,8 @@ watchTurn:
 ; your turn
 ;=====================================================================
 playerTurn:
+    outi SR7, 0                 ;forget buttons pressed while the board was drawn
+                                ;or the watch played
     cpi d0, 0
     jz turnEnd
     call scanBoth               ;any move possible? (also with d1)

@@ -1361,9 +1361,21 @@ class UC2000WatchTest {
         }
 
         int moves = 0, hits = 0, refused = 0;
+        int[] lastMine = null;
         for (int turn = 0; turn < 400 && !watch.getLcd().getText().contains("GEWONNEN"); turn++) {
             if (!bgWaitForPlayer(watch, waitFrom, waitTo)) {
                 break;                                      // the game is over
+            }
+            if (lastMine != null) {
+                watch.runSeconds(1.5);
+                for (int a = 1; a < 25; a++) {      // the watch may only have hit stones
+                    int now = bgPoint(watch, a) >> 4 == 1 ? bgPoint(watch, a) & 15 : 0;
+                    assertTrue(now <= lastMine[a], "your stones on point " + a + " moved by themselves");
+                }
+                lastMine = null;
+                if (!bgWaitForPlayer(watch, waitFrom, waitTo)) {
+                    break;
+                }
             }
             bgCheckStones(watch);
             boolean shown = false;          // (the cursor stone blinks: either state, retry while it redraws)
@@ -1414,8 +1426,24 @@ class UC2000WatchTest {
                 press(watch, UC2000Cpu.KEY_LEFT, 0.15);
             }
             assertEquals(best, cpu.getGR(3, 24) + 16 * cpu.getGR(3, 25), "cursor");
-            hits += bgLegal(watch, best, d0) == 2 ? 1 : 0;
-            press(watch, UC2000Cpu.KEY_TRANSMIT, 0.3);
+            int kind = bgLegal(watch, best, d0);
+            hits += kind == 2 ? 1 : 0;
+            if (d1 == 0) {
+                // the last move of the turn, pressed twice by an impatient player: the
+                // second press must not move a stone in the next turn
+                lastMine = new int[26];
+                for (int a = 1; a < 26; a++) {
+                    lastMine[a] = bgPoint(watch, a) >> 4 == 1 ? bgPoint(watch, a) & 15 : 0;
+                }
+                lastMine[best]--;
+                if (kind != 3) {
+                    lastMine[best - d0]++;
+                }
+                press(watch, UC2000Cpu.KEY_TRANSMIT, 0.15);
+                press(watch, UC2000Cpu.KEY_TRANSMIT, 0.3);
+            } else {
+                press(watch, UC2000Cpu.KEY_TRANSMIT, 0.3);
+            }
             moves++;
         }
         watch.runSeconds(3);
