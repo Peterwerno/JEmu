@@ -60,6 +60,7 @@ class UC2000WatchTest {
         {"/echo.bin", "ECHO"},
         {"/reversi.bin", "REVERSI"},
         {"/snake.bin", "SNAKE"},
+        {"/blackjack.bin", "17 UND 4"},
     };
 
     private UC2000Watch watch() throws IOException {
@@ -1180,6 +1181,68 @@ class UC2000WatchTest {
         assertTrue(watch.getLcd().getText().contains("ALARM"), watch.getLcd().getText());
     }
 
+    @Test
+    void blackjackPaysAccordingToTheRules() throws IOException {
+        UC2000Watch watch = watch();
+        UC2000Cpu cpu = watch.getCpu();
+        watch.runSeconds(2);
+        watch.upload(resource("/blackjack.bin"), "blackjack");
+        finishUpload(watch);
+        press(watch, UC2000Cpu.KEY_MODE);
+        assertTrue(watch.getLcd().getText().contains("17 UND 4"), watch.getLcd().getText());
+        press(watch, UC2000Cpu.KEY_RIGHT, 0.5);
+        assertTrue(watch.getLcd().getText().contains("EINSATZ 10"), watch.getLcd().getText());
+        press(watch, UC2000Cpu.KEY_LEFT, 0.3);                 // bet 20
+        assertTrue(watch.getLcd().getText().contains("EINSATZ 20"), watch.getLcd().getText());
+
+        int[] outcomes = new int[5];
+        for (int round = 0; round < 15; round++) {
+            int before = cpu.getGR(3, 26) * 100 + cpu.getGR(3, 25) * 10 + cpu.getGR(3, 24);
+            if (before < 20) {
+                break;
+            }
+            int bet = cpu.getGR(3, 17) * 10;
+            press(watch, UC2000Cpu.KEY_RIGHT, 3.5);            // deal
+            for (int i = 0; i < 8 && watch.getLcd().getText().contains("KARTE"); i++) {
+                int total = cpu.getGR(3, 28) * 10 + cpu.getGR(3, 27);
+                press(watch, total < 17 ? UC2000Cpu.KEY_TRANSMIT : UC2000Cpu.KEY_RIGHT, 1.0);
+            }
+            watch.runSeconds(5);
+            String text = watch.getLcd().getText();
+            int after = cpu.getGR(3, 26) * 100 + cpu.getGR(3, 25) * 10 + cpu.getGR(3, 24);
+            int you = cpu.getGR(3, 28) * 10 + cpu.getGR(3, 27);
+            int bank = cpu.getGR(3, 14) * 10 + cpu.getGR(3, 13);
+            int expected;
+            if (text.contains("17 UND 4!")) {
+                assertEquals(21, you, text);
+                expected = before + bet * 3 / 2;
+                outcomes[0]++;
+            } else if (you > 21) {
+                assertTrue(text.contains("UEBER 21"), text);
+                expected = before - bet;
+                outcomes[1]++;
+            } else if (bank > 21 || you > bank) {
+                assertTrue(text.contains("GEWONNEN") || text.contains("UHR > 21"), text);
+                expected = before + bet;
+                outcomes[2]++;
+            } else if (you < bank) {
+                assertTrue(text.contains("VERLOREN"), text);
+                expected = before - bet;
+                outcomes[3]++;
+            } else {
+                assertTrue(text.contains("GLEICHSTND"), text);
+                expected = before;
+                outcomes[4]++;
+            }
+            assertTrue(bank >= 17 || you > 21 || text.contains("17 UND 4!"), "the bank stopped at " + bank);
+            assertEquals(expected, after, text);
+            press(watch, UC2000Cpu.KEY_RIGHT, 0.8);            // next round
+        }
+        assertTrue(outcomes[1] + outcomes[3] > 0 && outcomes[2] > 0, java.util.Arrays.toString(outcomes));
+        press(watch, UC2000Cpu.KEY_MODE);
+        assertTrue(watch.getLcd().getText().contains("ALARM"), watch.getLcd().getText());
+    }
+
     /** Time of day in seconds from the firmware registers (bank 0: RA1 RA0 minutes, RB6 RB5 seconds). */
     private static int clockSeconds(UC2000Cpu cpu) {
         return (cpu.getGR(0, 1) * 10 + cpu.getGR(0, 0)) * 60 + cpu.getGR(0, 14) * 10 + cpu.getGR(0, 13);
@@ -1188,7 +1251,7 @@ class UC2000WatchTest {
     @Test
     void clockKeepsRunningDuringTheGames() throws IOException {
         for (String app : new String[] {"/invaders.bin", "/connect4.bin", "/mines.bin", "/ships.bin",
-            "/mastermind.bin", "/lights.bin", "/frog.bin", "/hangman.bin", "/echo.bin", "/reversi.bin", "/snake.bin"}) {
+            "/mastermind.bin", "/lights.bin", "/frog.bin", "/hangman.bin", "/echo.bin", "/reversi.bin", "/snake.bin", "/blackjack.bin"}) {
             UC2000Watch watch = watch();
             watch.runSeconds(2);
             watch.upload(resource(app), "app");
