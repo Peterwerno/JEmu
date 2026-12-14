@@ -1284,6 +1284,42 @@ class UC2000WatchTest {
         throw new AssertionError("the player's turn does not come");
     }
 
+    /** True if the board on the LCD (points 1..24, without the bar) shows the stones in memory. */
+    private static boolean bgBoardShown(UC2000Watch watch, int blink) {
+        UC2000Cpu cpu = watch.getCpu();
+        UC2000LcdController lcd = (UC2000LcdController) watch.getLcd();
+        int cursor = cpu.getGR(3, 24) + 16 * cpu.getGR(3, 25);
+        int[] stoneLines = {0, 3, 7, 10};
+        for (int p = 1; p <= 24; p++) {
+            int n = bgPoint(watch, p) & 15, owner = bgPoint(watch, p) >> 4;
+            if (blink == 1 && p == cursor && n > 0) {
+                n--;
+            }
+            boolean top = p >= 13;
+            int col = top ? (p - 13) / 2 : (12 - p) / 2;
+            col += col >= 3 ? 1 : 0;
+            int x = col * 5 + ((top ? p % 2 == 1 : p % 2 == 0) ? 0 : 3);
+            for (int e = 0; e < 14; e++) {
+                int pattern = e == 0 && n == 0 ? 1 : 0;
+                for (int k = 0; k < 4 && k < n; k++) {
+                    if (e == stoneLines[k]) {
+                        pattern = owner == 1 ? 3 : 1;
+                    } else if (e == stoneLines[k] + 1) {
+                        pattern = owner == 1 ? 3 : 2;
+                    }
+                }
+                pattern = e == 12 && n > 4 ? 3 : pattern;
+                int y = top ? e : 27 - e;
+                for (int i = 0; i < 2; i++) {
+                    if (((pattern >> i) & 1) != 0 != lcd.getPixelOpacity(x + i, y) > 0.5) {
+                        return false;
+                    }
+                }
+            }
+        }
+        return true;
+    }
+
     private static void bgCheckStones(UC2000Watch watch) {
         UC2000Cpu cpu = watch.getCpu();
         int you = cpu.getGR(3, 22), it = cpu.getGR(3, 23), outYou = 0, outIt = 0;
@@ -1330,6 +1366,12 @@ class UC2000WatchTest {
                 break;                                      // the game is over
             }
             bgCheckStones(watch);
+            boolean shown = false;          // (the cursor stone blinks: either state, retry while it redraws)
+            for (int i = 0; i < 4 && !shown; i++) {
+                shown = bgBoardShown(watch, 0) || bgBoardShown(watch, 1);
+                watch.runSeconds(shown ? 0 : 0.13);
+            }
+            assertTrue(shown, "the board on the LCD differs from the stones in memory");
             int d0 = cpu.getGR(3, 16), d1 = cpu.getGR(3, 17);
             assertTrue(d0 >= 1 && d0 <= 6, "die " + d0);
             // the cursor point: a move that is not possible is refused

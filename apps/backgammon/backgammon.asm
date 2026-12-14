@@ -526,6 +526,8 @@ legalOff:
     jmp $+4
     cpi outW, 0
     jnz legalDone
+    ldi tL, 0                   ;(the target to redraw: a bar, not off the board)
+    ldi tH, 0
     ldi kind, 3
 legalDone:
     ret
@@ -789,10 +791,7 @@ drawAbsHalveDone:
 ;--- column t0 (0..6), half (0 top, 1 bottom), left point s, right point t
 ;    (tH = 2: none) ---
 drawColumn:
-    ldi bestS, 0                ;the bar column: no dots for empty points
-    cpi t0, 3
-    jnz $+4
-    ldi bestS, 1
+    mov bestS, t0               ;(the bar column 3: no dots for empty points)
     mov a0, sL
     mov a1, sH
     call readA
@@ -888,8 +887,8 @@ patternK0a:
     ldi hi, 0
     cpi lo, 0
     jnz patternA
-    cpi bestS, 0
-    jnz patternNone
+    cpi bestS, 3
+    jz patternNone
     ldi t1, 1                   ;empty point: a dot
     ret
 patternK1a:
