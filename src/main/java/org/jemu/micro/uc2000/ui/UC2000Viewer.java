@@ -103,6 +103,7 @@ public class UC2000Viewer {
         {"Reversi (SET/SELECT = Cursor, TRANSMIT = setzen)", "/reversi.bin"},
         {"Snake (SET = links, SELECT = rechts drehen)", "/snake.bin"},
         {"17 und 4 (TRANSMIT = Karte, SELECT = halt)", "/blackjack.bin"},
+        {"Backgammon (SET = Stein wählen, TRANSMIT = ziehen, SELECT = Würfel tauschen)", "/backgammon.bin"},
         // homebrew by azya52, https://github.com/azya52/seiko/tree/master/apps
         {"The Platformer", "/platformer.bin"},
         {"Watch faces (FacePack: SELECT+MODE changes face)", "/facepack.bin"},

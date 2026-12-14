@@ -61,6 +61,7 @@ class UC2000WatchTest {
         {"/reversi.bin", "REVERSI"},
         {"/snake.bin", "SNAKE"},
         {"/blackjack.bin", "17 UND 4"},
+        {"/backgammon.bin", "BACKGAMMON"},
     };
 
     private UC2000Watch watch() throws IOException {
@@ -1243,6 +1244,151 @@ class UC2000WatchTest {
         assertTrue(watch.getLcd().getText().contains("ALARM"), watch.getLcd().getText());
     }
 
+    /** Point {@code abs} of the backgammon board: (owner << 4) | count. */
+    private static int bgPoint(UC2000Watch watch, int abs) {
+        return watch.getMemory().readByte(0x1FE0 + abs) & 0xFF;
+    }
+
+    /** Reference rules for "you" (side 1): 0 not possible, 1 move, 2 hit, 3 bear off. */
+    private static int bgLegal(UC2000Watch watch, int s, int die) {
+        int[] p = new int[26];
+        for (int a = 0; a < 26; a++) {
+            p[a] = bgPoint(watch, a);
+        }
+        if ((p[s] & 15) == 0 || p[s] >> 4 != 1 || ((p[25] & 15) > 0 && s != 25)) {
+            return 0;
+        }
+        int t = s - die;
+        if (t <= 0) {
+            return watch.getCpu().getGR(3, 20) == 0 ? 3 : 0;
+        }
+        if ((p[t] & 15) == 0 || p[t] >> 4 == 1) {
+            return 1;
+        }
+        return (p[t] & 15) >= 2 ? 0 : 2;
+    }
+
+    /** Waits for the player's turn; false if the game ends first. */
+    private static boolean bgWaitForPlayer(UC2000Watch watch, int from, int to) {
+        for (int i = 0; i < 6000; i++) {
+            int pc = watch.getCpu().getPC();
+            if (pc >= from && pc < to) {
+                return true;
+            }
+            String text = watch.getLcd().getText();
+            if (text.contains("GEWONNEN") || text.contains("VERLOREN")) {
+                return false;
+            }
+            watch.runSeconds(0.01);
+        }
+        throw new AssertionError("the player's turn does not come");
+    }
+
+    private static void bgCheckStones(UC2000Watch watch) {
+        UC2000Cpu cpu = watch.getCpu();
+        int you = cpu.getGR(3, 22), it = cpu.getGR(3, 23), outYou = 0, outIt = 0;
+        for (int a = 0; a < 26; a++) {
+            int n = bgPoint(watch, a) & 15, owner = bgPoint(watch, a) >> 4;
+            if (n > 0 && owner == 1) {
+                you += n;
+                outYou += a > 6 ? n : 0;
+            } else if (n > 0) {
+                assertEquals(2, owner);
+                it += n;
+                outIt += a < 19 ? n : 0;
+            }
+        }
+        assertEquals(15, you, "your stones");
+        assertEquals(15, it, "stones of the watch");
+        assertEquals(outYou, cpu.getGR(3, 20), "your stones outside the home");
+        assertEquals(outIt, cpu.getGR(3, 21), "stones of the watch outside the home");
+    }
+
+    @Test
+    void backgammonFollowsTheRules() throws IOException {
+        UC2000Asm.Result asm = UC2000Asm.assemble(
+                Path.of(System.getProperty("jemu.basedir", System.getProperty("user.dir")), "apps/backgammon/backgammon.asm"), null);
+        int waitFrom = asm.getLabels().get("playerWait");
+        int waitTo = asm.getLabels().get("playerKey");
+        UC2000Watch watch = watch();
+        UC2000Cpu cpu = watch.getCpu();
+        watch.runSeconds(2);
+        watch.upload(resource("/backgammon.bin"), "backgammon");
+        finishUpload(watch);
+        press(watch, UC2000Cpu.KEY_MODE);
+        assertTrue(watch.getLcd().getText().contains("BACKGAMMON"), watch.getLcd().getText());
+        press(watch, UC2000Cpu.KEY_RIGHT, 0.1);
+        assertTrue(bgWaitForPlayer(watch, waitFrom, waitTo));
+        int[] start = {0x20, 0x22, 0, 0, 0, 0, 0x15, 0, 0x13, 0, 0, 0, 0x25, 0x15, 0, 0, 0, 0x23, 0, 0x25, 0, 0, 0, 0, 0x12, 0x10};
+        for (int a = 0; a < 26; a++) {
+            assertEquals(start[a], bgPoint(watch, a), "start position, point " + a);
+        }
+
+        int moves = 0, hits = 0, refused = 0;
+        for (int turn = 0; turn < 400 && !watch.getLcd().getText().contains("GEWONNEN"); turn++) {
+            if (!bgWaitForPlayer(watch, waitFrom, waitTo)) {
+                break;                                      // the game is over
+            }
+            bgCheckStones(watch);
+            int d0 = cpu.getGR(3, 16), d1 = cpu.getGR(3, 17);
+            assertTrue(d0 >= 1 && d0 <= 6, "die " + d0);
+            // the cursor point: a move that is not possible is refused
+            int cur = cpu.getGR(3, 24) + 16 * cpu.getGR(3, 25);
+            if (bgLegal(watch, cur, d0) == 0 && refused < 3) {
+                int before = bgPoint(watch, cur);
+                press(watch, UC2000Cpu.KEY_TRANSMIT, 0.5);
+                assertEquals(before, bgPoint(watch, cur), "refused move from " + cur);
+                refused++;
+            }
+            // play: bear off, hit, close a point, otherwise the stone furthest back
+            int best = -1, bestScore = Integer.MIN_VALUE;
+            for (int s = 0; s < 26; s++) {
+                int kind = bgLegal(watch, s, d0);
+                if (kind == 0) {
+                    continue;
+                }
+                int score = kind * 100 + s;
+                if (kind == 1 && (bgPoint(watch, s - d0) & 15) == 1) {
+                    score += 50;
+                }
+                if ((bgPoint(watch, s) & 15) == 2) {
+                    score -= 60;
+                }
+                if (score > bestScore) {
+                    bestScore = score;
+                    best = s;
+                }
+            }
+            if (best < 0) {
+                boolean other = false;
+                for (int s = 0; s < 26 && d1 > 0; s++) {
+                    other |= bgLegal(watch, s, d1) > 0;
+                }
+                assertTrue(other, "your turn although no move is possible");
+                press(watch, UC2000Cpu.KEY_RIGHT, 0.3);     // swap the dice
+                continue;
+            }
+            for (int i = 0; i < 30 && cpu.getGR(3, 24) + 16 * cpu.getGR(3, 25) != best; i++) {
+                press(watch, UC2000Cpu.KEY_LEFT, 0.15);
+            }
+            assertEquals(best, cpu.getGR(3, 24) + 16 * cpu.getGR(3, 25), "cursor");
+            hits += bgLegal(watch, best, d0) == 2 ? 1 : 0;
+            press(watch, UC2000Cpu.KEY_TRANSMIT, 0.3);
+            moves++;
+        }
+        watch.runSeconds(3);
+        String text = watch.getLcd().getText();
+        assertTrue(text.contains("GEWONNEN") || text.contains("VERLOREN"), "the game ends: " + text);
+        assertTrue(moves > 30 && refused > 0, moves + " moves, " + refused + " refused, " + hits + " hits");
+        if (text.contains("GEWONNEN")) {
+            assertEquals(15, cpu.getGR(3, 22), "all your stones borne off");
+        } else {
+            assertEquals(15, cpu.getGR(3, 23), "all stones of the watch borne off");
+        }
+        press(watch, UC2000Cpu.KEY_MODE);
+        assertTrue(watch.getLcd().getText().contains("ALARM"), watch.getLcd().getText());
+    }
+
     /** Time of day in seconds from the firmware registers (bank 0: RA1 RA0 minutes, RB6 RB5 seconds). */
     private static int clockSeconds(UC2000Cpu cpu) {
         return (cpu.getGR(0, 1) * 10 + cpu.getGR(0, 0)) * 60 + cpu.getGR(0, 14) * 10 + cpu.getGR(0, 13);
@@ -1251,7 +1397,7 @@ class UC2000WatchTest {
     @Test
     void clockKeepsRunningDuringTheGames() throws IOException {
         for (String app : new String[] {"/invaders.bin", "/connect4.bin", "/mines.bin", "/ships.bin",
-            "/mastermind.bin", "/lights.bin", "/frog.bin", "/hangman.bin", "/echo.bin", "/reversi.bin", "/snake.bin", "/blackjack.bin"}) {
+            "/mastermind.bin", "/lights.bin", "/frog.bin", "/hangman.bin", "/echo.bin", "/reversi.bin", "/snake.bin", "/blackjack.bin", "/backgammon.bin"}) {
             UC2000Watch watch = watch();
             watch.runSeconds(2);
             watch.upload(resource(app), "app");
