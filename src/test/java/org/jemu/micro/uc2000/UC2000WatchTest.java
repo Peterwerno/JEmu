@@ -65,6 +65,7 @@ class UC2000WatchTest {
         {"/blackjack.bin", "17 UND 4"},
         {"/backgammon.bin", "BACKGAMMON"},
         {"/breakout.bin", "BREAKOUT"},
+        {"/kniffel.bin", "KNIFFEL"},
     };
 
     private UC2000Watch watch() throws IOException {
@@ -1247,6 +1248,133 @@ class UC2000WatchTest {
         assertTrue(watch.getLcd().getText().contains("ALARM"), watch.getLcd().getText());
     }
 
+    /** Points of Kniffel category {@code cat} for the dice in memory (reference). */
+    private static int knPoints(UC2000Watch watch, int cat) {
+        int[] count = new int[7];
+        int sum = 0;
+        for (int i = 0; i < 5; i++) {
+            int d = watch.getMemory().readByte(0x1F00 + i) & 15;
+            count[d]++;
+            sum += d;
+        }
+        int max = 0, run = 0, r = 0;
+        boolean three = false, two = false;
+        for (int f = 1; f <= 6; f++) {
+            max = Math.max(max, count[f]);
+            three |= count[f] == 3;
+            two |= count[f] == 2;
+            r = count[f] > 0 ? r + 1 : 0;
+            run = Math.max(run, r);
+        }
+        switch (cat) {
+            case 6: return max >= 3 ? sum : 0;
+            case 7: return max >= 4 ? sum : 0;
+            case 8: return three && two ? 25 : 0;
+            case 9: return run >= 4 ? 30 : 0;
+            case 10: return run >= 5 ? 40 : 0;
+            case 11: return max == 5 ? 50 : 0;
+            case 12: return sum;
+            default: return count[cat + 1] * (cat + 1);
+        }
+    }
+
+    @Test
+    void kniffelCountsTheCategories() throws IOException {
+        UC2000Asm.Result asm = UC2000Asm.assemble(
+                Path.of(System.getProperty("jemu.basedir", System.getProperty("user.dir")), "apps/kniffel/kniffel.asm"), null);
+        int waitFrom = asm.getLabels().get("waitKeyLoop");
+        int waitTo = asm.getLabels().get("waitKeyExit");
+        UC2000Watch watch = watch();
+        UC2000Cpu cpu = watch.getCpu();
+        watch.runSeconds(2);
+        watch.upload(resource("/kniffel.bin"), "kniffel");
+        finishUpload(watch);
+        press(watch, UC2000Cpu.KEY_MODE);
+        assertTrue(watch.getLcd().getText().contains("KNIFFEL"), watch.getLcd().getText());
+        java.util.function.IntConsumer key = k -> {
+            watch.pressKey(k);
+            watch.runSeconds(0.08);
+            watch.releaseKey(k);
+            watch.runSeconds(0.05);
+            for (int i = 0; i < 4000 && !(cpu.getPC() >= waitFrom && cpu.getPC() < waitTo); i++) {
+                watch.runSeconds(0.005);
+            }
+            watch.runSeconds(0.05);
+        };
+        key.accept(UC2000Cpu.KEY_RIGHT);
+        java.util.Random random = new java.util.Random(3);
+        for (int game = 0; game < 2; game++) {
+            int total = 0, upper = 0;
+            boolean[] entered = new boolean[13];
+            for (int round = 0; round < 13; round++) {
+                while (true) {
+                    int cur = cpu.getGR(3, 10), rolls = cpu.getGR(3, 11), cat = cpu.getGR(3, 12);
+                    assertTrue(!entered[cat], "an entered category is shown");
+                    int points = knPoints(watch, cat);
+                    String[] rows = watch.getLcd().getText().split("\n");
+                    StringBuilder dice = new StringBuilder();
+                    for (int i = 0; i < 5; i++) {
+                        dice.append(i == cur ? '>' : ' ').append(watch.getMemory().readByte(0x1F00 + i) & 15);
+                    }
+                    assertEquals(dice.toString(), rows[0]);
+                    assertEquals(String.format("W%d +%2d %03d", rolls, points, total), rows[3]);
+                    if (rolls < 3 && random.nextInt(10) < 7) {
+                        // hold or release some dice, then roll the others
+                        for (int i = 0; i < 5; i++) {
+                            if (random.nextInt(3) == 0) {
+                                while (cpu.getGR(3, 10) != i) {
+                                    key.accept(UC2000Cpu.KEY_LEFT);
+                                }
+                                key.accept(UC2000Cpu.KEY_RIGHT);
+                            }
+                        }
+                        while (cpu.getGR(3, 10) == 5) {
+                            key.accept(UC2000Cpu.KEY_LEFT);
+                        }
+                        int[] before = new int[5];
+                        for (int i = 0; i < 5; i++) {
+                            before[i] = watch.getMemory().readByte(0x1F00 + i) & 0xFF;
+                        }
+                        key.accept(UC2000Cpu.KEY_TRANSMIT);
+                        assertEquals(rolls + 1, cpu.getGR(3, 11), "rolls");
+                        for (int i = 0; i < 5; i++) {
+                            int d = watch.getMemory().readByte(0x1F00 + i) & 0xFF;
+                            assertTrue((d & 15) >= 1 && (d & 15) <= 6, "die " + d);
+                            assertTrue((before[i] >> 4) == 0 || d == before[i], "a held die changed");
+                        }
+                        continue;
+                    }
+                    // enter a category, browsed to with SELECT (or SET after the third roll)
+                    while (rolls < 3 && cpu.getGR(3, 10) != 5) {
+                        key.accept(UC2000Cpu.KEY_LEFT);
+                    }
+                    for (int n = random.nextInt(4); n > 0; n--) {
+                        key.accept(rolls == 3 && random.nextBoolean() ? UC2000Cpu.KEY_LEFT : UC2000Cpu.KEY_RIGHT);
+                    }
+                    cat = cpu.getGR(3, 12);
+                    assertTrue(!entered[cat], "browsed to an entered category");
+                    if (game == 1 && round == 12) {
+                        cpu.setGR(3, 19, 15);                   // 63 above: the bonus
+                        cpu.setGR(3, 20, 3);
+                        upper = 63;
+                    }
+                    points = knPoints(watch, cat);
+                    total += points;
+                    upper += cat < 6 ? points : 0;
+                    entered[cat] = true;
+                    key.accept(UC2000Cpu.KEY_TRANSMIT);
+                    break;
+                }
+            }
+            total += upper >= 63 ? 35 : 0;
+            assertEquals(String.format("OBEN   %03d\nBONUS   %s\nPUNKTE %03d\n     START", upper, upper >= 63 ? "35" : " 0", total),
+                    watch.getLcd().getText());
+            key.accept(UC2000Cpu.KEY_RIGHT);
+        }
+        press(watch, UC2000Cpu.KEY_MODE);
+        assertTrue(watch.getLcd().getText().contains("ALARM"), watch.getLcd().getText());
+    }
+
     /** Bricks per row (3 rows) in the breakout framebuffer, without the ball; null if a brick is broken. */
     private static int[] boBricks(UC2000Watch watch) {
         UC2000Cpu cpu = watch.getCpu();
@@ -1600,7 +1728,7 @@ class UC2000WatchTest {
     @Test
     void clockKeepsRunningDuringTheGames() throws IOException {
         for (String app : new String[] {"/invaders.bin", "/connect4.bin", "/mines.bin", "/ships.bin",
-            "/mastermind.bin", "/lights.bin", "/frog.bin", "/hangman.bin", "/echo.bin", "/reversi.bin", "/snake.bin", "/blackjack.bin", "/backgammon.bin", "/breakout.bin"}) {
+            "/mastermind.bin", "/lights.bin", "/frog.bin", "/hangman.bin", "/echo.bin", "/reversi.bin", "/snake.bin", "/blackjack.bin", "/backgammon.bin", "/breakout.bin", "/kniffel.bin"}) {
             UC2000Watch watch = watch();
             watch.runSeconds(2);
             watch.upload(resource(app), "app");

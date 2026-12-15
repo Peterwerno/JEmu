@@ -105,6 +105,7 @@ public class UC2000Viewer {
         {"17 und 4 (TRANSMIT = Karte, SELECT = halt)", "/blackjack.bin"},
         {"Backgammon (SET = Stein wählen, TRANSMIT = ziehen, SELECT = Würfel tauschen)", "/backgammon.bin"},
         {"Breakout (SET = links, SELECT = rechts, TRANSMIT = Ball abschießen)", "/breakout.bin"},
+        {"Kniffel (SET = Cursor, SELECT = halten / Kategorie, TRANSMIT = würfeln / eintragen)", "/kniffel.bin"},
         // homebrew by azya52, https://github.com/azya52/seiko/tree/master/apps
         {"The Platformer", "/platformer.bin"},
         {"Watch faces (FacePack: SELECT+MODE changes face)", "/facepack.bin"},
