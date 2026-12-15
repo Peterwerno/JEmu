@@ -3,7 +3,7 @@
     ;Peter Werno & Claude, 2026 - based on the tools and examples of azya52
     ;(https://github.com/azya52/seiko)
     ;
-    ;Choose the number of discs (3..10) with SET (-) and SELECT (+), start
+    ;Choose the number of discs (3..8) with SET (-) and SELECT (+), start
     ;with TRANSMIT. Graphic mode: three pegs, each 15 pixels wide, the move
     ;counter in the right column. SET / SELECT move the cursor (below the
     ;pegs), TRANSMIT lifts the top disc of the peg (it hovers above the peg
@@ -13,7 +13,8 @@
     ;
     ;A peg is drawn line by line: first the width of every line goes into
     ;LINES (28 bytes), then each line is a pattern of 3 framebuffer bytes
-    ;(PATTERNS, per width), written as a whole.
+    ;(PATTERNS, per width), written as a whole. Discs are 2 lines high with a
+    ;free line between them and above the base.
 
     ;--- registers (bank 3) ---
     ##define t0 RA0
@@ -116,15 +117,8 @@ choose:
     plai 10
     psai strDiscs
     call OS_PRINT-9
-    cpi n, 10
-    jz chooseTen
     stl n
-    jmp chooseMin
-chooseTen:
-    plai 18
-    stli '1'
-    stli '0'
-chooseMin:
+
     plai 20
     psai strMin
     call OS_PRINT-6
@@ -149,7 +143,7 @@ chooseLess:
     dec n, n % 8
     jmp choose
 chooseMore:
-    cpi n, 10
+    cpi n, 8
     jz chooseKey
     inc n, n % 8
     jmp choose
@@ -159,7 +153,7 @@ chooseMore:
 ; new game: all discs on peg 0
 ;=====================================================================
 newGame:
-    ;widths: up to 7 discs 3, 5, .. 15, else 6, 7, .. 15
+    ;widths: up to 7 discs 3, 5, .. 15, 8 discs 6, 7, .. 13
     ldi a0, ((WIDTH + 1) & 0x0F)
     ldi a1, ((WIDTH >> 4) & 0x0F)
     ldi a2, ((WIDTH >> 8) & 0x0F)
@@ -413,10 +407,10 @@ drawPegPole:
     jnz $+4
     ldi w, 3
     call put1
-    ;the discs from line 25 up: 2 lines each (10 discs: 1 line) and a free
-    ;line between them, where the peg shows
-    ldi sp0, ((LINES + 25) & 0x0F)
-    ldi sp1, (((LINES + 25) >> 4) & 0x0F)
+    ;the discs from line 24 up: 2 lines each and a free line below them,
+    ;where the peg shows
+    ldi sp0, ((LINES + 24) & 0x0F)
+    ldi sp1, (((LINES + 24) >> 4) & 0x0F)
     ldi a1, ((STACKS >> 4) & 0x0F) ;the count of peg p
     add a1, p
     ldi a2, ((STACKS >> 8) & 0x0F)
@@ -436,8 +430,6 @@ drawPegDisc:
     mov t0, lo
     call discWidth
     call putDown
-    cpi n, 10
-    jz $+4
     call putDown
     dec sp0, sp2 % 8            ;the free line
     inc skip, skip % 8

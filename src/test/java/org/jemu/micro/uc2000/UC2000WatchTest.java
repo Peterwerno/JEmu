@@ -1338,12 +1338,8 @@ class UC2000WatchTest {
                 for (int y = 4; y <= 25; y++) {
                     widths[y] = 1;                      // the peg
                 }
-                for (int j = 0; j < pegs.get(p).size(); j++) {
-                    if (n == 10) {                      // 1 line, else 2, a free line between
-                        widths[25 - 2 * j] = width(pegs.get(p).get(j));
-                    } else {
-                        widths[25 - 3 * j] = widths[24 - 3 * j] = width(pegs.get(p).get(j));
-                    }
+                for (int j = 0; j < pegs.get(p).size(); j++) {   // 2 lines, a free line below
+                    widths[24 - 3 * j] = widths[23 - 3 * j] = width(pegs.get(p).get(j));
                 }
                 widths[26] = 15;
                 widths[27] = cursor == p ? 3 : 0;
@@ -1387,7 +1383,7 @@ class UC2000WatchTest {
         for (int i = 0; i < 6; i++) {
             hanoi.key(UC2000Cpu.KEY_RIGHT);
         }
-        assertTrue(watch.getLcd().getText().contains("SCHEIBEN10") && watch.getLcd().getText().contains("MIN   1023"),
+        assertTrue(watch.getLcd().getText().contains("SCHEIBEN 8") && watch.getLcd().getText().contains("MIN   0255"),
                 watch.getLcd().getText());
         for (int i = 0; i < 9; i++) {
             hanoi.key(UC2000Cpu.KEY_LEFT);
