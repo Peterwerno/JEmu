@@ -69,6 +69,7 @@ class UC2000WatchTest {
         {"/flappy.bin", "FLATTER"},
         {"/dino.bin", "DINO-LAUF"},
         {"/hanoi.bin", "HANOI"},
+        {"/racer.bin", "AUTORENNEN"},
     };
 
     private UC2000Watch watch() throws IOException {
@@ -1416,6 +1417,104 @@ class UC2000WatchTest {
         assertTrue(watch.getLcd().getText().contains("ALARM"), watch.getLcd().getText());
     }
 
+    /** Autorennen: can your car (lane 1..3) survive {@code depth} frames after action {@code move} (-1, 0, +1)? */
+    private static boolean racerSurvives(int lane, int[][] lanes, int rear, int move, int depth) {
+        if (depth == 0) {
+            return true;
+        }
+        int next = Math.max(1, Math.min(3, lane + move));
+        int[][] moved = new int[4][10];
+        for (int y = 1; y <= 3; y++) {
+            System.arraycopy(lanes[y], 1, moved[y], 0, 9);
+            moved[y][9] = y == rear ? 0xF3 : ' ';
+        }
+        if (moved[next][0] != ' ' || moved[next][1] != ' ') {
+            return false;
+        }
+        for (int m = -1; m <= 1; m++) {
+            if (racerSurvives(next, moved, 0, m, depth - 1)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    @Test
+    void autorennenDodgesTheTraffic() throws IOException {
+        UC2000Asm.Result asm = UC2000Asm.assemble(
+                Path.of(System.getProperty("jemu.basedir", System.getProperty("user.dir")), "apps/racer/racer.asm"), null);
+        int frameStart = asm.getLabels().get("gameFrame");
+        UC2000Watch watch = watch();
+        UC2000Cpu cpu = watch.getCpu();
+        UC2000LcdController lcd = (UC2000LcdController) watch.getLcd();
+        watch.runSeconds(2);
+        watch.upload(resource("/racer.bin"), "racer");
+        finishUpload(watch);
+        press(watch, UC2000Cpu.KEY_MODE);
+        assertTrue(watch.getLcd().getText().contains("AUTORENNEN"), watch.getLcd().getText());
+        watch.pressKey(UC2000Cpu.KEY_RIGHT);
+        watch.runSeconds(0.08);
+        watch.releaseKey(UC2000Cpu.KEY_RIGHT);
+
+        // 300 frames looking ahead, the second half with gas (TRANSMIT held)
+        int changes = 0, cars = 0;
+        long gasStart = 0, gasFrames = 0, slowStart = watch.getMachineCycles();
+        for (int frame = 0; frame < 300; frame++) {
+            if (frame == 150) {
+                gasStart = watch.getMachineCycles();
+                watch.pressKey(UC2000Cpu.KEY_TRANSMIT);
+            }
+            long end = watch.getMachineCycles() + 3 * UC2000Watch.MCYCLES_PER_SECOND;
+            do {
+                watch.step();
+            } while (cpu.getPC() != frameStart && watch.getMachineCycles() < end);
+            assertEquals(frameStart, cpu.getPC(), "frame " + frame + ": " + watch.getLcd().getText());
+            int lane = cpu.getGR(3, 10);
+            int[][] lanes = new int[4][10];
+            for (int y = 1; y <= 3; y++) {
+                for (int x = 0; x < 10; x++) {
+                    lanes[y][x] = watch.getMemory().readByte(0x1F00 + (y - 1) * 16 + x) & 0xFF;
+                    // the LCD shows the lanes, and your car in its lane
+                    int shown = lcd.getDDRAM(10 * y + x);
+                    int expected = y == lane && x < 2 ? 0xFD + x : lanes[y][x];
+                    assertEquals(expected, shown, "lane " + y + ", column " + x);
+                }
+                cars += lanes[y][9] == 0xF2 ? 1 : 0;
+            }
+            int move = 0;
+            int rear = cpu.getGR(3, 25);
+            if (!racerSurvives(lane, lanes, rear, 0, 5)) {
+                move = racerSurvives(lane, lanes, rear, -1, 5) ? -1 : 1;
+            }
+            if (move != 0) {
+                int key = move < 0 ? UC2000Cpu.KEY_LEFT : UC2000Cpu.KEY_RIGHT;
+                watch.pressKey(key);
+                for (int i = 0; i < 8; i++) {
+                    watch.step();
+                }
+                watch.releaseKey(key);
+                changes++;
+            }
+            if (frame == 149) {
+                gasFrames = watch.getMachineCycles() - slowStart;
+            }
+        }
+        long withGas = watch.getMachineCycles() - gasStart;
+        assertEquals("0299", String.format("%d%d%d%d", cpu.getGR(3, 19), cpu.getGR(3, 18), cpu.getGR(3, 17), cpu.getGR(3, 16)));
+        assertTrue(changes >= 10 && cars >= 40, changes + " lane changes, " + cars + " cars");
+        assertTrue(withGas < gasFrames, "gas: " + withGas + " cycles for 150 frames, without " + gasFrames);
+
+        // no more steering: a car ends the race
+        watch.releaseKey(UC2000Cpu.KEY_TRANSMIT);
+        watch.runSeconds(20);
+        String text = watch.getLcd().getText();
+        assertTrue(text.contains("GAME OVER"), text);
+        String metres = text.substring(text.indexOf("METER ") + 6, text.indexOf("METER ") + 10);
+        assertTrue(Integer.parseInt(metres) > 300 && text.contains("BEST  " + metres), text);
+        press(watch, UC2000Cpu.KEY_MODE);
+        assertTrue(watch.getLcd().getText().contains("ALARM"), watch.getLcd().getText());
+    }
+
     /** Dino-Lauf: can the runner (jump phase) survive {@code depth} frames, pressing now or not? */
     private static boolean dinoSurvives(int jump, int[][] rows, boolean press, int depth) {
         if (depth == 0) {
@@ -2063,7 +2162,7 @@ class UC2000WatchTest {
     @Test
     void clockKeepsRunningDuringTheGames() throws IOException {
         for (String app : new String[] {"/invaders.bin", "/connect4.bin", "/mines.bin", "/ships.bin",
-            "/mastermind.bin", "/lights.bin", "/frog.bin", "/hangman.bin", "/echo.bin", "/reversi.bin", "/snake.bin", "/blackjack.bin", "/backgammon.bin", "/breakout.bin", "/kniffel.bin", "/flappy.bin", "/dino.bin", "/hanoi.bin"}) {
+            "/mastermind.bin", "/lights.bin", "/frog.bin", "/hangman.bin", "/echo.bin", "/reversi.bin", "/snake.bin", "/blackjack.bin", "/backgammon.bin", "/breakout.bin", "/kniffel.bin", "/flappy.bin", "/dino.bin", "/hanoi.bin", "/racer.bin"}) {
             UC2000Watch watch = watch();
             watch.runSeconds(2);
             watch.upload(resource(app), "app");

@@ -40,7 +40,7 @@ class UC2000DisasmTest {
 
     @Test
     void applicationsAreDisassembledToIdenticalSources() throws IOException {
-        String[] apps = {"invaders", "connect4", "mines", "ships", "mastermind", "lights", "frog", "hangman", "echo", "reversi", "snake", "blackjack", "backgammon", "breakout", "kniffel", "flappy", "dino", "hanoi",
+        String[] apps = {"invaders", "connect4", "mines", "ships", "mastermind", "lights", "frog", "hangman", "echo", "reversi", "snake", "blackjack", "backgammon", "breakout", "kniffel", "flappy", "dino", "hanoi", "racer",
                          "tetris", "race", "card", "hit", "amida", "sched", "platformer", "facepack", "graphicmode"};
         int found = 0;
         for (String app : apps) {
