@@ -18,7 +18,9 @@
  */
 package org.jemu.micro.uc2000;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
@@ -62,6 +64,7 @@ class UC2000WatchTest {
         {"/snake.bin", "SNAKE"},
         {"/blackjack.bin", "17 UND 4"},
         {"/backgammon.bin", "BACKGAMMON"},
+        {"/breakout.bin", "BREAKOUT"},
     };
 
     private UC2000Watch watch() throws IOException {
@@ -1244,6 +1247,135 @@ class UC2000WatchTest {
         assertTrue(watch.getLcd().getText().contains("ALARM"), watch.getLcd().getText());
     }
 
+    /** Bricks per row (3 rows) in the breakout framebuffer, without the ball; null if a brick is broken. */
+    private static int[] boBricks(UC2000Watch watch) {
+        UC2000Cpu cpu = watch.getCpu();
+        int[] rows = new int[3];
+        int[][] lines = {{1, 2}, {4, 5}, {8, 9}};
+        for (int row = 0; row < 3; row++) {
+            for (int col = 0; col < 10; col++) {
+                int[] v = new int[2];
+                for (int i = 0; i < 2; i++) {
+                    int line = lines[row][i];
+                    v[i] = watch.getMemory().readByte(0x1EAA + line * 10 + col) & 15;
+                    if (cpu.getGR(3, 14) < 2 && cpu.getGR(3, 14) * 8 + cpu.getGR(3, 15) == line && cpu.getGR(3, 12) == col) {
+                        v[i] &= ~(1 << cpu.getGR(3, 13));     // the ball
+                    }
+                }
+                if (v[0] != v[1] || (v[0] != 0 && v[0] != 15)) {
+                    return null;
+                }
+                rows[row] += v[0] == 15 ? 1 : 0;
+            }
+        }
+        return rows;
+    }
+
+    @Test
+    void breakoutCountsBricksAndPoints() throws IOException {
+        UC2000Watch watch = watch();
+        UC2000Cpu cpu = watch.getCpu();
+        UC2000LcdController lcd = (UC2000LcdController) watch.getLcd();
+        watch.runSeconds(2);
+        watch.upload(resource("/breakout.bin"), "breakout");
+        finishUpload(watch);
+        press(watch, UC2000Cpu.KEY_MODE);
+        assertTrue(watch.getLcd().getText().contains("BREAKOUT"), watch.getLcd().getText());
+        press(watch, UC2000Cpu.KEY_RIGHT);
+        assertTrue(watch.getLcd().getText().contains("LEVEL 1"), watch.getLcd().getText());
+        watch.runSeconds(2.5);
+        assertArrayEquals(new int[] {10, 10, 10}, boBricks(watch));
+
+        java.util.Random random = new java.util.Random(10);
+        int[] last = {10, 10, 10};
+        int expected = 0, held = -1, offset = 0, maxLevel = 1;
+        boolean aimed = false;
+        for (int frame = 0; frame < 16 * 1500 && !watch.getLcd().getText().contains("GAME OVER"); frame++) {
+            if (cpu.getGR(3, 30) == 0) {                   // the ball lies on the paddle: launch
+                if (held >= 0) {
+                    watch.releaseKey(held);
+                    held = -1;
+                }
+                watch.pressKey(UC2000Cpu.KEY_TRANSMIT);
+                watch.runSeconds(0.1);
+                watch.releaseKey(UC2000Cpu.KEY_TRANSMIT);
+                watch.runSeconds(0.3);
+                continue;
+            }
+            // play: where will the ball come down (without bricks)? aim a bit beside it
+            int bx = cpu.getGR(3, 12) * 5 + cpu.getGR(3, 13), by = cpu.getGR(3, 14) * 7 + cpu.getGR(3, 15);
+            int dx = cpu.getGR(3, 20), dy = cpu.getGR(3, 21);
+            int steps = dy == 0 ? 26 - by : by + 26;
+            int x = bx + ((dx & 1) != 0 ? -1 : 1) * ((dx & 2) != 0 ? steps / 2 : steps);
+            while (x < 0 || x > 49) {
+                x = x < 0 ? -x : 98 - x;
+            }
+            if (dy == 1 && by < 12 && !aimed) {
+                offset = random.nextInt(7) - 3;
+                aimed = true;
+            }
+            aimed &= dy == 1;
+            int paddle = cpu.getGR(3, 16) * 5 + cpu.getGR(3, 17) + 3;
+            int want = Math.max(4, Math.min(45, x + offset));
+            int key = want < paddle - 1 ? UC2000Cpu.KEY_LEFT : want > paddle + 1 ? UC2000Cpu.KEY_RIGHT : -1;
+            if (key != held) {
+                if (held >= 0) {
+                    watch.releaseKey(held);
+                }
+                if (key >= 0) {
+                    watch.pressKey(key);
+                }
+                held = key;
+            }
+            watch.runSeconds(1 / 16.0);
+
+            // the bricks on the screen match the counter (allow a moment while a brick is removed)
+            int[] rows = null;
+            for (int i = 0; i < 6; i++) {
+                rows = boBricks(watch);
+                if (rows != null && rows[0] + rows[1] + rows[2] == cpu.getGR(3, 27) + 16 * cpu.getGR(3, 28)) {
+                    break;
+                }
+                rows = null;
+                watch.runSeconds(0.05);
+            }
+            assertNotNull(rows, "the bricks on the screen and the counter differ");
+            maxLevel = Math.max(maxLevel, cpu.getGR(3, 31));
+            if (rows[0] + rows[1] + rows[2] == 30) {           // a (new) wall
+                last = rows;
+                continue;
+            }
+            for (int row = 0; row < 3; row++) {
+                assertTrue(rows[row] <= last[row], "bricks came back");
+                expected += (last[row] - rows[row]) * (3 - row);
+            }
+            last = rows;
+            // the paddle: 8 pixels in the bottom line
+            //    (or 9 for a moment while it moves, 10 with a lost ball)
+            int paddlePixels = 0;
+            for (int i = 0; i < 4 && paddlePixels != 8; i++) {
+                paddlePixels = 0;
+                for (int px = 0; px < 50; px++) {
+                    paddlePixels += lcd.getPixelOpacity(px, 27) > 0.5 ? 1 : 0;
+                }
+                watch.runSeconds(paddlePixels == 8 ? 0 : 0.05);
+            }
+            assertTrue(paddlePixels == 8 || cpu.getGR(3, 30) == 0 || cpu.getGR(3, 14) * 7 + cpu.getGR(3, 15) == 27,
+                    "paddle pixels " + paddlePixels);
+        }
+        if (held >= 0) {
+            watch.releaseKey(held);
+        }
+        String text = watch.getLcd().getText();
+        assertTrue(text.contains("GAME OVER"), text);
+        int score = cpu.getGR(3, 26) * 100 + cpu.getGR(3, 25) * 10 + cpu.getGR(3, 24);
+        assertEquals(expected, score, "points of the bricks hit");
+        assertTrue(text.contains(String.format("PUNKTE %03d", score)), text);
+        assertTrue(maxLevel >= 2, "a wall was cleared");
+        press(watch, UC2000Cpu.KEY_MODE);
+        assertTrue(watch.getLcd().getText().contains("ALARM"), watch.getLcd().getText());
+    }
+
     /** Point {@code abs} of the backgammon board: (owner << 4) | count. */
     private static int bgPoint(UC2000Watch watch, int abs) {
         return watch.getMemory().readByte(0x1FE0 + abs) & 0xFF;
@@ -1467,7 +1599,7 @@ class UC2000WatchTest {
     @Test
     void clockKeepsRunningDuringTheGames() throws IOException {
         for (String app : new String[] {"/invaders.bin", "/connect4.bin", "/mines.bin", "/ships.bin",
-            "/mastermind.bin", "/lights.bin", "/frog.bin", "/hangman.bin", "/echo.bin", "/reversi.bin", "/snake.bin", "/blackjack.bin", "/backgammon.bin"}) {
+            "/mastermind.bin", "/lights.bin", "/frog.bin", "/hangman.bin", "/echo.bin", "/reversi.bin", "/snake.bin", "/blackjack.bin", "/backgammon.bin", "/breakout.bin"}) {
             UC2000Watch watch = watch();
             watch.runSeconds(2);
             watch.upload(resource(app), "app");
