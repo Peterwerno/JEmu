@@ -1335,9 +1335,15 @@ class UC2000WatchTest {
                 if (held != 0 && cursor == p) {
                     widths[0] = widths[1] = width(held);
                 }
-                widths[4] = widths[5] = 1;
-                for (int j = 0; j < 10; j++) {
-                    widths[25 - 2 * j] = widths[24 - 2 * j] = j < pegs.get(p).size() ? width(pegs.get(p).get(j)) : 1;
+                for (int y = 4; y <= 25; y++) {
+                    widths[y] = 1;                      // the peg
+                }
+                for (int j = 0; j < pegs.get(p).size(); j++) {
+                    if (n == 10) {                      // 1 line, else 2, a free line between
+                        widths[25 - 2 * j] = width(pegs.get(p).get(j));
+                    } else {
+                        widths[25 - 3 * j] = widths[24 - 3 * j] = width(pegs.get(p).get(j));
+                    }
                 }
                 widths[26] = 15;
                 widths[27] = cursor == p ? 3 : 0;

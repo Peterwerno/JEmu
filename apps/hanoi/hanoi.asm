@@ -400,21 +400,33 @@ drawPegHeld:
     call put2
     ldi w, 0                    ;lines 2, 3: empty
     call put2
-    ldi w, 1                    ;lines 4, 5: the peg
+    ldi w, 1                    ;lines 4 .. 25: the peg
+    ldi cnt, 11
+drawPegPole:
     call put2
-    ;lines 6 .. 25: places 9 .. 0 (a disc or the peg)
-    ldi a0, 0                   ;the count of peg p
-    ldi a1, ((STACKS >> 4) & 0x0F)
+    dec cnt, cnt % 8
+    jnz drawPegPole
+    ldi w, 15                   ;line 26: the base
+    call put1
+    ldi w, 0                    ;line 27: the cursor
+    cmp p, cur
+    jnz $+4
+    ldi w, 3
+    call put1
+    ;the discs from line 25 up: 2 lines each (10 discs: 1 line) and a free
+    ;line between them, where the peg shows
+    ldi sp0, ((LINES + 25) & 0x0F)
+    ldi sp1, (((LINES + 25) >> 4) & 0x0F)
+    ldi a1, ((STACKS >> 4) & 0x0F) ;the count of peg p
     add a1, p
     ldi a2, ((STACKS >> 8) & 0x0F)
     ldi a0, 15
     psam a0, a2 % 8
     ldsm cnt, skip % 8          ;(cnt = count)
-    ldi skip, 9                 ;place
-drawPegPlace:
-    ldi w, 1
+    ldi skip, 0                 ;place
+drawPegDisc:
     cmp skip, cnt
-    jnc drawPegPut              ;place >= count: the peg
+    jnc drawPegDone
     mov a0, skip                ;the disc there
     ldi a1, ((STACKS >> 4) & 0x0F)
     add a1, p
@@ -423,18 +435,14 @@ drawPegPlace:
     ldsm lo, hi % 8
     mov t0, lo
     call discWidth
-drawPegPut:
-    call put2
-    dec skip, skip % 8
-    cpi skip, 15
-    jnz drawPegPlace
-    ldi w, 15                   ;line 26: the base
-    call put1
-    ldi w, 0                    ;line 27: the cursor
-    cmp p, cur
-    jnz $+4
-    ldi w, 3
-    call put1
+    call putDown
+    cpi n, 10
+    jz $+4
+    call putDown
+    dec sp0, sp2 % 8            ;the free line
+    inc skip, skip % 8
+    jmp drawPegDisc
+drawPegDone:
     ;the upper half: lines 0 .. 13 from FB + 3 p, down
     ldi sp0, (LINES & 0x0F)
     ldi sp1, ((LINES >> 4) & 0x0F)
@@ -516,6 +524,15 @@ drawLine:
     adi dp0, 10
     jnc $+4
     inc dp1, dp2 % 8
+    ret
+
+;--- w into LINES at sp, then one line up ---
+putDown:
+    psam sp0, sp2 % 8
+    mov t1, w
+    ldi t2, 0
+    stsm t1, t2 % 8
+    dec sp0, sp2 % 8
     ret
 
 ;--- w into LINES at sp, twice / once ---
