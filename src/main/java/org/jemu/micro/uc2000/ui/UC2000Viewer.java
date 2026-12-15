@@ -108,6 +108,7 @@ public class UC2000Viewer {
         {"Kniffel (SET = Cursor, SELECT = halten / Kategorie, TRANSMIT = würfeln / eintragen)", "/kniffel.bin"},
         {"Flattervogel (TRANSMIT = flattern)", "/flappy.bin"},
         {"Dino-Lauf (TRANSMIT = springen)", "/dino.bin"},
+        {"Türme von Hanoi (SET / SELECT = Cursor, TRANSMIT = Scheibe nehmen / ablegen)", "/hanoi.bin"},
         // homebrew by azya52, https://github.com/azya52/seiko/tree/master/apps
         {"The Platformer", "/platformer.bin"},
         {"Watch faces (FacePack: SELECT+MODE changes face)", "/facepack.bin"},

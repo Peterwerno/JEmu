@@ -68,6 +68,7 @@ class UC2000WatchTest {
         {"/kniffel.bin", "KNIFFEL"},
         {"/flappy.bin", "FLATTER"},
         {"/dino.bin", "DINO-LAUF"},
+        {"/hanoi.bin", "HANOI"},
     };
 
     private UC2000Watch watch() throws IOException {
@@ -1250,6 +1251,169 @@ class UC2000WatchTest {
         assertTrue(watch.getLcd().getText().contains("ALARM"), watch.getLcd().getText());
     }
 
+    /** Türme von Hanoi: the pegs as the test expects them. */
+    private static final class Hanoi {
+        final UC2000Watch watch;
+        final int waitFrom, waitTo, n;
+        final List<List<Integer>> pegs = new ArrayList<>();
+        int cursor, held, moves;
+
+        Hanoi(UC2000Watch watch, int waitFrom, int waitTo, int n) {
+            this.watch = watch;
+            this.waitFrom = waitFrom;
+            this.waitTo = waitTo;
+            this.n = n;
+            for (int p = 0; p < 3; p++) {
+                pegs.add(new ArrayList<>());
+            }
+            for (int d = n; d >= 1; d--) {
+                pegs.get(0).add(d);
+            }
+        }
+
+        void key(int k) {
+            watch.pressKey(k);
+            watch.runSeconds(0.08);
+            watch.releaseKey(k);
+            watch.runSeconds(0.05);
+            UC2000Cpu cpu = watch.getCpu();
+            for (int i = 0; i < 4000 && !(cpu.getPC() >= waitFrom && cpu.getPC() < waitTo); i++) {
+                watch.runSeconds(0.005);
+            }
+            watch.runSeconds(0.3);
+        }
+
+        void cursorTo(int peg) {
+            while (cursor != peg) {
+                key(UC2000Cpu.KEY_RIGHT);
+                cursor = (cursor + 1) % 3;
+                assertEquals(cursor, watch.getCpu().getGR(3, 12), "cursor");
+            }
+        }
+
+        void lift(int peg) {
+            cursorTo(peg);
+            key(UC2000Cpu.KEY_TRANSMIT);
+            held = pegs.get(peg).remove(pegs.get(peg).size() - 1);
+            assertEquals(held, watch.getCpu().getGR(3, 13), "lifted disc");
+            checkScreen();
+        }
+
+        void put(int peg, int from) {
+            cursorTo(peg);
+            key(UC2000Cpu.KEY_TRANSMIT);
+            pegs.get(peg).add(held);
+            held = 0;
+            moves += peg != from ? 1 : 0;
+            if (!watch.getLcd().getText().contains("GESCHAFFT")) {
+                checkScreen();
+            }
+        }
+
+        void move(int from, int to) {
+            lift(from);
+            put(to, from);
+        }
+
+        void solve(int k, int from, int to, int via) {
+            if (k > 0) {
+                solve(k - 1, from, via, to);
+                move(from, to);
+                solve(k - 1, via, to, from);
+            }
+        }
+
+        int width(int disc) {
+            return n <= 7 ? 2 * disc + 1 : disc + 5;
+        }
+
+        /** The pegs (lifted disc, peg, discs, base, cursor) and the move counter in column 9. */
+        void checkScreen() {
+            UC2000LcdController lcd = (UC2000LcdController) watch.getLcd();
+            for (int p = 0; p < 3; p++) {
+                int[] widths = new int[28];
+                if (held != 0 && cursor == p) {
+                    widths[0] = widths[1] = width(held);
+                }
+                widths[4] = widths[5] = 1;
+                for (int j = 0; j < 10; j++) {
+                    widths[25 - 2 * j] = widths[24 - 2 * j] = j < pegs.get(p).size() ? width(pegs.get(p).get(j)) : 1;
+                }
+                widths[26] = 15;
+                widths[27] = cursor == p ? 3 : 0;
+                for (int y = 0; y < 28; y++) {
+                    int left = 7 - (widths[y] - 1) / 2;
+                    for (int x = 0; x < 15; x++) {
+                        boolean on = widths[y] > 0 && x >= left && x < left + widths[y];
+                        assertEquals(on, lcd.getPixelOpacity(15 * p + x, y) > 0.5, "peg " + p + " pixel " + x + ", line " + y);
+                    }
+                }
+            }
+            String[][] font = {{"111", "101", "101", "101", "111"}, {"010", "110", "010", "010", "111"},
+                {"111", "001", "111", "100", "111"}, {"111", "001", "111", "001", "111"}, {"101", "101", "111", "001", "001"},
+                {"111", "100", "111", "001", "111"}, {"111", "100", "111", "101", "111"}, {"111", "001", "010", "010", "010"},
+                {"111", "101", "111", "101", "111"}, {"111", "101", "111", "001", "111"}};
+            String count = String.format("%04d", moves);
+            for (int k = 0; k < 4; k++) {
+                for (int row = 0; row < 5; row++) {
+                    for (int i = 0; i < 3; i++) {
+                        boolean on = font[count.charAt(k) - '0'][row].charAt(i) == '1';
+                        assertEquals(on, lcd.getPixelOpacity(46 + i, 7 * k + 1 + row) > 0.5, "move counter " + count);
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    void hanoiMovesTheTower() throws IOException {
+        UC2000Asm.Result asm = UC2000Asm.assemble(
+                Path.of(System.getProperty("jemu.basedir", System.getProperty("user.dir")), "apps/hanoi/hanoi.asm"), null);
+        UC2000Watch watch = watch();
+        UC2000Cpu cpu = watch.getCpu();
+        watch.runSeconds(2);
+        watch.upload(resource("/hanoi.bin"), "hanoi");
+        finishUpload(watch);
+        press(watch, UC2000Cpu.KEY_MODE);
+        assertTrue(watch.getLcd().getText().contains("SCHEIBEN 5") && watch.getLcd().getText().contains("MIN   0031"),
+                watch.getLcd().getText());
+        Hanoi hanoi = new Hanoi(watch, asm.getLabels().get("waitKeyLoop"), asm.getLabels().get("waitKeyExit"), 6);
+        for (int i = 0; i < 6; i++) {
+            hanoi.key(UC2000Cpu.KEY_RIGHT);
+        }
+        assertTrue(watch.getLcd().getText().contains("SCHEIBEN10") && watch.getLcd().getText().contains("MIN   1023"),
+                watch.getLcd().getText());
+        for (int i = 0; i < 9; i++) {
+            hanoi.key(UC2000Cpu.KEY_LEFT);
+        }
+        assertTrue(watch.getLcd().getText().contains("SCHEIBEN 3") && watch.getLcd().getText().contains("MIN   0007"),
+                watch.getLcd().getText());
+        for (int i = 0; i < 3; i++) {
+            hanoi.key(UC2000Cpu.KEY_RIGHT);
+        }
+        hanoi.key(UC2000Cpu.KEY_TRANSMIT);
+        hanoi.checkScreen();
+
+        // a disc cannot go onto a smaller one: it stays lifted
+        hanoi.move(0, 1);
+        hanoi.lift(0);
+        hanoi.cursorTo(1);
+        hanoi.key(UC2000Cpu.KEY_TRANSMIT);
+        assertEquals(hanoi.held, cpu.getGR(3, 13), "a bigger disc onto a smaller one");
+        hanoi.checkScreen();
+        hanoi.put(0, 0);                                  // put back: not a move
+        hanoi.move(1, 0);
+        hanoi.solve(6, 0, 2, 1);
+        assertEquals(65, hanoi.moves);
+        watch.runSeconds(2);
+        String text = watch.getLcd().getText();
+        assertTrue(text.contains("GESCHAFFT") && text.contains("ZUEGE 0065") && text.contains("MIN   0063"), text);
+        hanoi.key(UC2000Cpu.KEY_TRANSMIT);
+        assertTrue(watch.getLcd().getText().contains("SCHEIBEN 6"), watch.getLcd().getText());
+        press(watch, UC2000Cpu.KEY_MODE);
+        assertTrue(watch.getLcd().getText().contains("ALARM"), watch.getLcd().getText());
+    }
+
     /** Dino-Lauf: can the runner (jump phase) survive {@code depth} frames, pressing now or not? */
     private static boolean dinoSurvives(int jump, int[][] rows, boolean press, int depth) {
         if (depth == 0) {
@@ -1897,7 +2061,7 @@ class UC2000WatchTest {
     @Test
     void clockKeepsRunningDuringTheGames() throws IOException {
         for (String app : new String[] {"/invaders.bin", "/connect4.bin", "/mines.bin", "/ships.bin",
-            "/mastermind.bin", "/lights.bin", "/frog.bin", "/hangman.bin", "/echo.bin", "/reversi.bin", "/snake.bin", "/blackjack.bin", "/backgammon.bin", "/breakout.bin", "/kniffel.bin", "/flappy.bin", "/dino.bin"}) {
+            "/mastermind.bin", "/lights.bin", "/frog.bin", "/hangman.bin", "/echo.bin", "/reversi.bin", "/snake.bin", "/blackjack.bin", "/backgammon.bin", "/breakout.bin", "/kniffel.bin", "/flappy.bin", "/dino.bin", "/hanoi.bin"}) {
             UC2000Watch watch = watch();
             watch.runSeconds(2);
             watch.upload(resource(app), "app");
