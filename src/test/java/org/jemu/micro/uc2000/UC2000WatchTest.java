@@ -66,6 +66,7 @@ class UC2000WatchTest {
         {"/backgammon.bin", "BACKGAMMON"},
         {"/breakout.bin", "BREAKOUT"},
         {"/kniffel.bin", "KNIFFEL"},
+        {"/flappy.bin", "FLATTER"},
     };
 
     private UC2000Watch watch() throws IOException {
@@ -1248,6 +1249,90 @@ class UC2000WatchTest {
         assertTrue(watch.getLcd().getText().contains("ALARM"), watch.getLcd().getText());
     }
 
+    @Test
+    void flattervogelFliesThroughPipes() throws IOException {
+        UC2000Asm.Result asm = UC2000Asm.assemble(
+                Path.of(System.getProperty("jemu.basedir", System.getProperty("user.dir")), "apps/flappy/flappy.asm"), null);
+        int loopTo = asm.getLabels().get("gameFrame");      // a frame begins
+        UC2000Watch watch = watch();
+        UC2000Cpu cpu = watch.getCpu();
+        UC2000LcdController lcd = (UC2000LcdController) watch.getLcd();
+        watch.runSeconds(2);
+        watch.upload(resource("/flappy.bin"), "flappy");
+        finishUpload(watch);
+        press(watch, UC2000Cpu.KEY_MODE);
+        assertTrue(watch.getLcd().getText().contains("FLATTER"), watch.getLcd().getText());
+        press(watch, UC2000Cpu.KEY_RIGHT, 0.1);
+
+        // game 1: flap whenever the bird sinks below the middle of the next gap, 8 pipes
+        boolean down = false;
+        int checked = 0, passed = 0;
+        int[] lastX = {99, 99};
+        for (int i = 0; i < 2000 && !watch.getLcd().getText().contains("GAME OVER"); i++) {
+            // to the start of the next frame: the LCD shows the pipes in memory
+            long end = watch.getMachineCycles() + UC2000Watch.MCYCLES_PER_SECOND;
+            do {
+                watch.step();
+            } while (cpu.getPC() != loopTo && watch.getMachineCycles() < end);
+            int pc = cpu.getPC();
+            int birdY = cpu.getGR(3, 16) * 7 + cpu.getGR(3, 17);
+            int nextX = 99, gap = 0;
+            for (int k = 0; k < 2; k++) {
+                int b = watch.getMemory().readByte(0x1FF0 + 2 * k) & 0xFF;
+                int x = (b & 15) == 15 ? -5 + (b >> 4) : (b & 15) * 5 + (b >> 4);
+                int g = watch.getMemory().readByte(0x1FF1 + 2 * k) & 15;
+                assertTrue(g >= 4 && g <= 13 || pc != loopTo, "gap " + g);
+                if (x < lastX[k] && lastX[k] != 99 && x <= 5 && lastX[k] > 5) {
+                    passed++;
+                }
+                lastX[k] = x;
+                if (x + 2 >= 9 && x < nextX) {
+                    nextX = x;
+                    gap = g;
+                }
+                // between frames: the pipe on the LCD is solid above and below its gap
+                if (pc == loopTo && x >= 0 && x <= 44) {        // (47: back, drawn next frame)
+                    for (int y = 0; y < 28; y++) {
+                        if (y >= birdY - 1 && y <= birdY + 2) {
+                            continue;
+                        }
+                        boolean solid = y < g || y >= g + 10;
+                        for (int px = x; px < x + 3; px++) {
+                            assertEquals(solid, lcd.getPixelOpacity(px, y) > 0.5, "pipe at x " + px + ", y " + y);
+                        }
+                    }
+                    checked++;
+                }
+            }
+            int vel = cpu.getGR(3, 18) - 8;
+            if (birdY + vel > gap + 5 && !down && passed < 8) {   // (then it falls)
+                watch.pressKey(UC2000Cpu.KEY_TRANSMIT);
+                down = true;
+            } else if (down) {
+                watch.releaseKey(UC2000Cpu.KEY_TRANSMIT);
+                down = false;
+            }
+        }
+        if (down) {
+            watch.releaseKey(UC2000Cpu.KEY_TRANSMIT);
+        }
+        watch.runSeconds(3);
+        String text = watch.getLcd().getText();
+        assertTrue(text.contains("GAME OVER"), text);
+        assertTrue(checked > 100, "pipes checked " + checked);
+        assertEquals(8, passed, "pipes passed");
+        String score = String.format("%03d", passed);
+        assertTrue(text.contains("PUNKTE " + score) && text.contains("BEST   " + score), text);
+
+        // game 2: no flapping, the bird falls to the ground; the best score stays
+        press(watch, UC2000Cpu.KEY_RIGHT);
+        watch.runSeconds(8);
+        text = watch.getLcd().getText();
+        assertTrue(text.contains("PUNKTE 000") && text.contains("BEST   " + score), text);
+        press(watch, UC2000Cpu.KEY_MODE);
+        assertTrue(watch.getLcd().getText().contains("ALARM"), watch.getLcd().getText());
+    }
+
     /** Points of Kniffel category {@code cat} for the dice in memory (reference). */
     private static int knPoints(UC2000Watch watch, int cat) {
         int[] count = new int[7];
@@ -1728,7 +1813,7 @@ class UC2000WatchTest {
     @Test
     void clockKeepsRunningDuringTheGames() throws IOException {
         for (String app : new String[] {"/invaders.bin", "/connect4.bin", "/mines.bin", "/ships.bin",
-            "/mastermind.bin", "/lights.bin", "/frog.bin", "/hangman.bin", "/echo.bin", "/reversi.bin", "/snake.bin", "/blackjack.bin", "/backgammon.bin", "/breakout.bin", "/kniffel.bin"}) {
+            "/mastermind.bin", "/lights.bin", "/frog.bin", "/hangman.bin", "/echo.bin", "/reversi.bin", "/snake.bin", "/blackjack.bin", "/backgammon.bin", "/breakout.bin", "/kniffel.bin", "/flappy.bin"}) {
             UC2000Watch watch = watch();
             watch.runSeconds(2);
             watch.upload(resource(app), "app");
