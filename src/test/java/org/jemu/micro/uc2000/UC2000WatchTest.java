@@ -1275,7 +1275,6 @@ class UC2000WatchTest {
     void breakoutCountsBricksAndPoints() throws IOException {
         UC2000Watch watch = watch();
         UC2000Cpu cpu = watch.getCpu();
-        UC2000LcdController lcd = (UC2000LcdController) watch.getLcd();
         watch.runSeconds(2);
         watch.upload(resource("/breakout.bin"), "breakout");
         finishUpload(watch);
@@ -1328,6 +1327,8 @@ class UC2000WatchTest {
                 held = key;
             }
             watch.runSeconds(1 / 16.0);
+            assertTrue(cpu.getGR(3, 12) * 5 + cpu.getGR(3, 13) <= 49 && cpu.getGR(3, 14) * 7 + cpu.getGR(3, 15) <= 27,
+                    "the ball left the screen");
 
             // the bricks on the screen match the counter (allow a moment while a brick is removed)
             int[] rows = null;
@@ -1350,17 +1351,17 @@ class UC2000WatchTest {
                 expected += (last[row] - rows[row]) * (3 - row);
             }
             last = rows;
-            // the paddle: 8 pixels in the bottom line
-            //    (or 9 for a moment while it moves, 10 with a lost ball)
+            // the paddle: 8 pixels in the bottom line (framebuffer line 16; 9 with a lost ball,
+            //    for a moment also while it moves)
             int paddlePixels = 0;
-            for (int i = 0; i < 4 && paddlePixels != 8; i++) {
+            for (int i = 0; i < 4 && paddlePixels != 8 && cpu.getGR(3, 30) == 1; i++) {
                 paddlePixels = 0;
-                for (int px = 0; px < 50; px++) {
-                    paddlePixels += lcd.getPixelOpacity(px, 27) > 0.5 ? 1 : 0;
+                for (int col = 0; col < 10; col++) {
+                    paddlePixels += Integer.bitCount(watch.getMemory().readByte(0x1EAA + 160 + col) & 0x1F);
                 }
                 watch.runSeconds(paddlePixels == 8 ? 0 : 0.05);
             }
-            assertTrue(paddlePixels == 8 || cpu.getGR(3, 30) == 0 || cpu.getGR(3, 14) * 7 + cpu.getGR(3, 15) == 27,
+            assertTrue(paddlePixels == 8 || cpu.getGR(3, 30) != 1 || cpu.getGR(3, 14) * 7 + cpu.getGR(3, 15) == 27,
                     "paddle pixels " + paddlePixels);
         }
         if (held >= 0) {

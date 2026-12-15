@@ -5,7 +5,8 @@
     ;
     ;Graphic mode, the whole screen (50 x 28 pixels) is the field. A wall of
     ;3 x 10 bricks at the top, the paddle (8 pixels) at the bottom.
-    ;SET = paddle left, SELECT = paddle right (hold to keep moving),
+    ;SET = paddle left, SELECT = paddle right (hold to keep moving - faster
+    ;than the ball),
     ;TRANSMIT = launch the ball. Where the ball hits the paddle decides where
     ;it flies: the left half sends it to the left, the right half to the
     ;right, the outermost pixels steeply.
@@ -255,14 +256,14 @@ launch:
 left:
     btjr t0, btnRight, frame    ;both: stay
     btjr t1, btnRight, frame
-    mov cnt, speed
+    call paddleSteps
 leftLoop:
     call paddleLeft
     dec cnt, cnt % 8
     jnz leftLoop
     jmp moved
 right:
-    mov cnt, speed
+    call paddleSteps
 rightLoop:
     call paddleRight
     dec cnt, cnt % 8
@@ -412,18 +413,19 @@ ballStepBounce:
     ldi dy, 1
     outi SR15, beep
     ;where on the paddle (pixels 0..7)? 0: steep left, 1..3: left,
-    ;4..6: right, 7: steep right (so the ball gets out of the corners)
+    ;4..6: right, 7: steep right (so the ball gets out of the corners);
+    ;then the walls again: at the edge the new direction may point outside
     ldi dx, 3
     mov x, lx
     mov p, lp
     call cmpBall
-    jc ballStepMove             ;(also diagonally beside the paddle)
-    jz ballStepMove
+    jc ballStepWalls            ;(also diagonally beside the paddle)
+    jz ballStepWalls
     ldi dx, 2
     mov x, rx
     mov p, rp
     call cmpBall
-    jnc ballStepMove
+    jnc ballStepWalls
     ldi dx, 1
     mov x, lx
     mov p, lp
@@ -431,10 +433,10 @@ ballStepBounce:
     call incXP
     call incXP
     call cmpBall
-    jc ballStepMove
-    jz ballStepMove
+    jc ballStepWalls
+    jz ballStepWalls
     ldi dx, 0
-    jmp ballStepMove
+    jmp ballStepWalls
 
 ballStepBricks:
     ;in the area of the wall (lines 0..9)?
@@ -652,6 +654,15 @@ stepYUpLine:
 ;=====================================================================
 ; the paddle
 ;=====================================================================
+
+;--- cnt = pixels the paddle moves this frame: as fast as the ball, held
+;    down (SR8 in t1) two pixels faster, so it can catch up with a flat ball ---
+paddleSteps:
+    mov cnt, speed
+    cpi t1, 0
+    jz $+4
+    adi cnt, 2
+    ret
 
 ;--- one pixel left (if possible) ---
 paddleLeft:
