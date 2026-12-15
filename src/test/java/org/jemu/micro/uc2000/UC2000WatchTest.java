@@ -67,6 +67,7 @@ class UC2000WatchTest {
         {"/breakout.bin", "BREAKOUT"},
         {"/kniffel.bin", "KNIFFEL"},
         {"/flappy.bin", "FLATTER"},
+        {"/dino.bin", "DINO-LAUF"},
     };
 
     private UC2000Watch watch() throws IOException {
@@ -1249,6 +1250,89 @@ class UC2000WatchTest {
         assertTrue(watch.getLcd().getText().contains("ALARM"), watch.getLcd().getText());
     }
 
+    /** Dino-Lauf: can the runner (jump phase) survive {@code depth} frames, pressing now or not? */
+    private static boolean dinoSurvives(int jump, int[][] rows, boolean press, int depth) {
+        if (depth == 0) {
+            return true;
+        }
+        int next = jump == 0 ? (press ? 1 : 0) : (jump + 1) % 5;
+        int[][] moved = new int[4][10];
+        for (int y = 2; y <= 3; y++) {
+            System.arraycopy(rows[y], 1, moved[y], 0, 9);
+            moved[y][9] = ' ';
+        }
+        int row = next == 0 ? 3 : next == 1 || next == 4 ? 2 : 1;
+        if (row >= 2 && moved[row][1] != ' ') {
+            return false;
+        }
+        return dinoSurvives(next, moved, false, depth - 1) || dinoSurvives(next, moved, true, depth - 1);
+    }
+
+    @Test
+    void dinoLaufJumpsOverCacti() throws IOException {
+        UC2000Asm.Result asm = UC2000Asm.assemble(
+                Path.of(System.getProperty("jemu.basedir", System.getProperty("user.dir")), "apps/dino/dino.asm"), null);
+        int frameStart = asm.getLabels().get("gameFrame");
+        UC2000Watch watch = watch();
+        UC2000Cpu cpu = watch.getCpu();
+        watch.runSeconds(2);
+        watch.upload(resource("/dino.bin"), "dino");
+        finishUpload(watch);
+        press(watch, UC2000Cpu.KEY_MODE);
+        assertTrue(watch.getLcd().getText().contains("DINO-LAUF"), watch.getLcd().getText());
+        watch.pressKey(UC2000Cpu.KEY_RIGHT);
+        watch.runSeconds(0.08);
+        watch.releaseKey(UC2000Cpu.KEY_RIGHT);
+
+        // 300 frames looking ahead: jump only when staying on the ground would hit something
+        int jumps = 0, cacti = 0, birds = 0;
+        for (int frame = 0; frame < 300; frame++) {
+            long end = watch.getMachineCycles() + 3 * UC2000Watch.MCYCLES_PER_SECOND;
+            do {
+                watch.step();
+            } while (cpu.getPC() != frameStart && watch.getMachineCycles() < end);
+            assertEquals(frameStart, cpu.getPC(), "frame " + frame + ": " + watch.getLcd().getText());
+            int[][] rows = new int[4][10];
+            for (int y = 1; y <= 3; y++) {
+                for (int x = 0; x < 10; x++) {
+                    rows[y][x] = watch.getMemory().readByte(0x1F00 + (y - 1) * 16 + x) & 0xFF;
+                }
+            }
+            // the rows on the LCD are the rows in memory (but the runner's place)
+            String[] lcd = watch.getLcd().getText().split("\n");
+            for (int y = 1; y <= 3; y++) {
+                for (int x = 0; x < 10; x++) {
+                    char expected = rows[y][x] == 0x5C ? '\\' : (char) rows[y][x];
+                    assertTrue(x == 1 || lcd[y].charAt(x) == expected, "row " + y + ": " + lcd[y]);
+                }
+            }
+            cacti += rows[3][9] == 0x5C ? 1 : 0;
+            birds += rows[2][9] == 'w' ? 1 : 0;
+            int jump = cpu.getGR(3, 10);
+            if (jump == 0 && !dinoSurvives(0, rows, false, 6) && dinoSurvives(0, rows, true, 6)) {
+                watch.pressKey(UC2000Cpu.KEY_TRANSMIT);
+                for (int i = 0; i < 8; i++) {
+                    watch.step();
+                }
+                watch.releaseKey(UC2000Cpu.KEY_TRANSMIT);
+                jumps++;
+            }
+        }
+        assertEquals("0299", String.format("%d%d%d%d", cpu.getGR(3, 19), cpu.getGR(3, 18), cpu.getGR(3, 17), cpu.getGR(3, 16)));
+        assertTrue(jumps >= 15 && cacti >= 15 && birds >= 3, jumps + " jumps, " + cacti + " cacti, " + birds + " birds");
+        assertTrue(cpu.getGR(3, 12) == 2, "faster after 200 metres: " + cpu.getGR(3, 12) + " ticks per frame");
+
+        // no more jumps: a cactus ends the run
+        watch.runSeconds(15);
+        String text = watch.getLcd().getText();
+        assertTrue(text.contains("GAME OVER"), text);
+        String metres = text.substring(text.indexOf("METER ") + 6, text.indexOf("METER ") + 10);
+        assertTrue(Integer.parseInt(metres) > 300, text);
+        assertTrue(text.contains("BEST  " + metres), text);
+        press(watch, UC2000Cpu.KEY_MODE);
+        assertTrue(watch.getLcd().getText().contains("ALARM"), watch.getLcd().getText());
+    }
+
     @Test
     void flattervogelFliesThroughPipes() throws IOException {
         UC2000Asm.Result asm = UC2000Asm.assemble(
@@ -1813,7 +1897,7 @@ class UC2000WatchTest {
     @Test
     void clockKeepsRunningDuringTheGames() throws IOException {
         for (String app : new String[] {"/invaders.bin", "/connect4.bin", "/mines.bin", "/ships.bin",
-            "/mastermind.bin", "/lights.bin", "/frog.bin", "/hangman.bin", "/echo.bin", "/reversi.bin", "/snake.bin", "/blackjack.bin", "/backgammon.bin", "/breakout.bin", "/kniffel.bin", "/flappy.bin"}) {
+            "/mastermind.bin", "/lights.bin", "/frog.bin", "/hangman.bin", "/echo.bin", "/reversi.bin", "/snake.bin", "/blackjack.bin", "/backgammon.bin", "/breakout.bin", "/kniffel.bin", "/flappy.bin", "/dino.bin"}) {
             UC2000Watch watch = watch();
             watch.runSeconds(2);
             watch.upload(resource(app), "app");

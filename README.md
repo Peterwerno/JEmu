@@ -53,7 +53,7 @@ mode, against the watch or two players), **Minensuche** (Minesweeper),
 **Mastermind**, **Lights Out**, **Froschsprung** (Frogger-like: over the
 road and the river into the hedge), **Galgenmännchen** (hangman), **Echo**
 (Simon-like, with all four buttons), **Reversi** (against the watch), **Snake**
-(steered with two buttons), **17 und 4** (blackjack against the watch), **Backgammon**, **Breakout**, **Kniffel** and **Flattervogel** (a Flappy Bird game). They are written in UC-2000 assembler and
+(steered with two buttons), **17 und 4** (blackjack against the watch), **Backgammon**, **Breakout**, **Kniffel**, **Flattervogel** (a Flappy Bird game) and **Dino-Lauf**. They are written in UC-2000 assembler and
 built with JEmu's own assembler `UC2000Asm` (compatible with azya52's axasm
 sources) during the Maven build; the viewer can also assemble and upload a
 source directly (*Application → Assemble and upload source*); see apps/README.md.
