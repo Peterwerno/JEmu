@@ -232,4 +232,101 @@ public class Busicom141PFTest {
         assertEquals(String.valueOf(tries), count.number());
         assertEquals("T", count.symbols());
     }
+
+    private void loadExample(String name) throws Exception {
+        String source;
+        try (java.io.InputStream in = Busicom141PFTest.class.getResourceAsStream("/i4004/" + name)) {
+            source = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        }
+        org.jemu.micro.i4004.tools.I4004Asm.Result r = org.jemu.micro.i4004.tools.I4004Asm.assemble(source, name);
+        assertTrue(r.isOk(), r.getErrors().toString());
+        this.calc.loadProgram(r.getImage());
+        this.calc.runSeconds(0.7);
+    }
+
+    /** Right place and wrong place (Mastermind rules). */
+    private static int[] score(int[] guess, int[] code) {
+        int black = 0;
+        int common = 0;
+        for (int i = 0; i < 4; i++) {
+            black += guess[i] == code[i] ? 1 : 0;
+        }
+        for (int d = 1; d <= 6; d++) {
+            int g = 0;
+            int c = 0;
+            for (int i = 0; i < 4; i++) {
+                g += guess[i] == d ? 1 : 0;
+                c += code[i] == d ? 1 : 0;
+            }
+            common += Math.min(g, c);
+        }
+        return new int[] {black, common - black};
+    }
+
+    private static int[] digits(int n) {
+        return new int[] {n / 1000, n / 100 % 10, n / 10 % 10, n % 10};
+    }
+
+    private int[] secret() {
+        int[] code = new int[4];
+        for (int i = 0; i < 4; i++) {
+            code[i] = this.calc.getMcs4().getRam(0, 0, 2, i);
+        }
+        return code;
+    }
+
+    /** Mastermind: a solver that plays a code consistent with every answer so far. */
+    @Test
+    void mastermindScoresEveryGuessAndIsSolved() throws Exception {
+        loadExample("mastermind.asm");
+        java.util.List<int[]> candidates = new java.util.ArrayList<>();
+        for (int n = 1111; n <= 6666; n++) {
+            int[] d = digits(n);
+            if (java.util.Arrays.stream(d).allMatch(x -> x >= 1 && x <= 6)) {
+                candidates.add(d);
+            }
+        }
+        int tries = 0;
+        boolean solved = false;
+        while (!solved) {
+            int[] guess = candidates.get(candidates.size() / 2);
+            int lines = this.calc.getPaper().size();
+            this.calc.type(String.format("%d%d%d%d=", guess[0], guess[1], guess[2], guess[3]));
+            this.calc.runSeconds(1.2);
+            tries++;
+            PrintedLine line = this.calc.getPaper().get(lines);
+            String[] c = line.cells();
+            int[] expected = score(guess, secret());
+            assertEquals(String.format("%d%d%d%d", guess[0], guess[1], guess[2], guess[3]),
+                    c[2] + c[4] + c[6] + c[8], "the guess in columns 3, 5, 7, 9");
+            assertEquals(String.valueOf(expected[0]), c[12], "right place (column 13): " + line);
+            assertEquals(String.valueOf(expected[1]), c[14], "wrong place (column 15): " + line);
+            solved = expected[0] == 4;
+            assertEquals(solved ? "=" : "", line.symbols());
+            int[] answer = expected;
+            candidates.removeIf(k -> !java.util.Arrays.equals(score(guess, k), answer));
+            assertTrue(tries <= 8, "the solver needs at most 8 tries");
+        }
+        this.calc.runSeconds(0.6);
+        assertEquals(String.valueOf(tries), this.calc.lastLine().number());
+        assertEquals("T", this.calc.lastLine().symbols());
+    }
+
+    @Test
+    void mastermindShowsTheCodeInRedAfterTenTries() throws Exception {
+        loadExample("mastermind.asm");
+        this.calc.type("1");                    // the first key fixes the code
+        this.calc.type("C");
+        int[] code = secret();
+        int[] wrong = {code[0] % 6 + 1, code[1], code[2], code[3]};
+        for (int i = 0; i < 10; i++) {
+            this.calc.type(String.format("%d%d%d%d=", wrong[0], wrong[1], wrong[2], wrong[3]));
+            this.calc.runSeconds(1.2);
+        }
+        this.calc.runSeconds(0.6);
+        PrintedLine last = this.calc.lastLine();
+        assertTrue(last.isRed(), "the code in red\n" + this.calc);
+        assertEquals(String.format("%d%d%d%d", code[0], code[1], code[2], code[3]), last.number());
+        assertEquals(11, this.calc.getPaper().size(), "10 tries and the code");
+    }
 }

@@ -179,6 +179,9 @@ public class BusicomViewer {
         JMenuItem example = new JMenuItem("Example: Zahlenraten (guess a number 0-99)");
         example.addActionListener(e -> loadExample("/i4004/zahlenraten.asm", "Zahlenraten"));
         program.add(example);
+        JMenuItem mastermind = new JMenuItem("Example: Mastermind (4 digits 1-6, 10 tries)");
+        mastermind.addActionListener(e -> loadExample("/i4004/mastermind.asm", "Mastermind"));
+        program.add(mastermind);
         program.addSeparator();
         JMenuItem original = new JMenuItem("Busicom 141-PF (original program)");
         original.addActionListener(e -> {

@@ -84,7 +84,10 @@ In the Busicom window, *Program → Load program* runs your own 4004 program
 printer, lamps. *Program → Example: Zahlenraten* is a guessing game written
 for it (`src/main/resources/i4004/zahlenraten.asm`): the calculator thinks of
 a number from 0 to 99, type a guess and `=`; it prints `+` (bigger), a red `-`
-(smaller) or `=` and the number of tries.
+(smaller) or `=` and the number of tries. *Example: Mastermind*
+(`mastermind.asm`): guess a code of 4 digits from 1 to 6; every try is printed
+with the digits in the right place and the right digits in the wrong place;
+after 10 tries the code comes out in red.
 
 ## Seiko UC-2000 firmware
 

@@ -124,12 +124,14 @@ public class I4004AsmTest {
     }
 
     @Test
-    void theExampleAssembles() throws Exception {
-        try (InputStream in = I4004AsmTest.class.getResourceAsStream("/i4004/zahlenraten.asm")) {
-            I4004Asm.Result r = I4004Asm.assemble(new String(in.readAllBytes(), "UTF-8"), "zahlenraten.asm");
-            assertTrue(r.isOk(), r.getErrors().toString());
-            assertTrue(r.getWarnings().isEmpty(), r.getWarnings().toString());
-            assertTrue(r.isData(0x2E0), "the key table");
+    void theExamplesAssemble() throws Exception {
+        for (String name : new String[] {"zahlenraten.asm", "mastermind.asm"}) {
+            try (InputStream in = I4004AsmTest.class.getResourceAsStream("/i4004/" + name)) {
+                I4004Asm.Result r = I4004Asm.assemble(new String(in.readAllBytes(), "UTF-8"), name);
+                assertTrue(r.isOk(), name + ": " + r.getErrors());
+                assertTrue(r.getWarnings().isEmpty(), r.getWarnings().toString());
+                assertTrue(r.isData(0x2E0), name + ": the key table");
+            }
         }
     }
 }
