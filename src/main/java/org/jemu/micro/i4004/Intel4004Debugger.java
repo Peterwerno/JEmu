@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2021 peter.
+ * Copyright (C) 2021, 2026 peter.
  *
  * This library is free software; you can redistribute it and/or
  * modify it under the terms of the GNU Lesser General Public
@@ -19,10 +19,11 @@
 package org.jemu.micro.i4004;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
-import java.util.StringTokenizer;
-import java.util.logging.Level;
-import java.util.logging.Logger;
+import java.util.Locale;
+
+import javax.swing.SwingUtilities;
 
 import org.jemu.micro.Debugger;
 import org.jemu.micro.IllegalRegisterException;
@@ -31,1273 +32,387 @@ import org.jemu.micro.MemoryException;
 import org.jemu.micro.OpCodeException;
 import org.jemu.micro.SyntaxErrorException;
 import org.jemu.micro.debug.DebuggerGUI;
-import org.jemu.micro.z80.Z80Debugger;
 
 /**
- * This class implements the debugger for an Intel 4004 CPU.
- * 
+ * Debugger for the Intel 4004: disassembler, one-line assembler and
+ * register access. Addresses are byte addresses in the 4096-byte ROM.
+ * <p>
+ * Assembler syntax (Intel mnemonics): registers {@code R0}..{@code R15},
+ * pairs {@code P0}..{@code P7} (also Intel's {@code 0P}..{@code 7P}),
+ * numbers decimal, {@code $hex}, {@code 0xhex} or {@code bbinary}.
+ * {@code JCN} takes a condition name ({@code Z, NZ, C, NC, T, NT, ZC} ...:
+ * Z = A is 0, C = carry set, T = TEST pin is 0, N = invert) or a number
+ * 0..15. Jump targets of JCN and ISZ are addresses in the current page
+ * (0..255, or a full address whose low byte is used).
+ *
  * @author peter
  */
 public class Intel4004Debugger extends Intel4004 implements Debugger {
-    public static final String[] conditionNames = new String[]{"", "T", "C", "CT", "Z", "ZT", "ZC", "ZCT", "N", "NT", "NC", "NCT", "NZ", "NZT", "NZC", "NZCT" };
-    List<String> registerNames = new ArrayList<>();
-    
-    public abstract static class Intel4004Mnemonic extends Debugger.Mnemonic {
-        public boolean isRegisterNumber(String param) throws SyntaxErrorException {
-            if((param.startsWith("R") || param.startsWith("r")) && isNumeric(param.substring(1))) {
-                int regNum = getNumeric(param.substring(1));
-                return (regNum >= 0) && (regNum < 16);
-            }
-            else if((param.startsWith("P") || param.startsWith("p")) && isNumeric(param.substring(1))) {
-                int regNum = getNumeric(param.substring(1));
-                return (regNum >= 0) && (regNum < 8);
-            }
-            else
-                return false;
-        }
-        
-        public int getRegisterNumber(String param) throws SyntaxErrorException {
-            if(param.startsWith("R") || param.startsWith("r")) {
-                return getNumeric(param.substring(1));
-            }
-            else if(param.startsWith("P") || param.startsWith("p")) {
-                return getNumeric(param.substring(1))<<1;
-            }
-            else
-                return -1;
-        }
-        
-        public boolean isCondition(String condition) {
-            for(int i=0; i<conditionNames.length; i++) {
-                if(condition.equalsIgnoreCase(conditionNames[i]))
-                    return true;
-            }
-            return false;
-        }
-        
-        public int getConditionNumber(String condition) {
-            for(int i=0; i<conditionNames.length; i++) {
-                if(condition.equalsIgnoreCase(conditionNames[i]))
-                    return i;
-            }
-            return -1;
-        }
-    }
 
-    /**
-     * Class NOP - No operation
-     * implements the assembler for the NOP command
-     */
-    public static class NOP extends Intel4004Mnemonic {
-        @Override
-        public byte[] getOpCodes(StringTokenizer parameters) throws SyntaxErrorException {
-            return new byte[]{(byte)0x00, (byte)0x00};
-        }
-    }
-    
-    /**
-     * Class JCN - Jump conditional
-     * implements the assembler for the ADD command
-     */
-    public static class JCN extends Intel4004Mnemonic {
-        @Override
-        public byte[] getOpCodes(StringTokenizer parameters) throws SyntaxErrorException {
-            if(!parameters.hasMoreElements()) throw new SyntaxErrorException("JCN command requires 2 parameters");
-            String param1 = parameters.nextToken(" ,");
-            if(!parameters.hasMoreElements()) throw new SyntaxErrorException("JCN command requires 2 parameters");
-            String param2 = parameters.nextToken();
-            
-            if(isCondition(param1) && isNumeric(param2)) {
-                int cond = getConditionNumber(param1);
-                int address = getNumeric(param2);
-                
-                if((cond < 0) || (cond > 15)) throw new SyntaxErrorException("Condition Number must be within [0..15]");
-                if((address < 0) || (address > 255)) throw new SyntaxErrorException("Address offset must be within [0..255]");
-                
-                return new byte[]{(byte)0x01, (byte)cond, (byte)(address>>4), (byte)(address&0x0F)};
-            }
-            else
-                throw new SyntaxErrorException("Syntax error in JCN command");
-        }
-    }
-    
-    /**
-     * Class FIM - Fetch Immediate Direct
-     * implements the assembler for the FIM command
-     */
-    public static class FIM extends Intel4004Mnemonic {
-        @Override
-        public byte[] getOpCodes(StringTokenizer parameters) throws SyntaxErrorException {
-            if(!parameters.hasMoreElements()) throw new SyntaxErrorException("FIM command requires 2 parameters");
-            String param1 = parameters.nextToken(" ,");
-            if(!parameters.hasMoreElements()) throw new SyntaxErrorException("FIM command requires 2 parameters");
-            String param2 = parameters.nextToken();
-            
-            if(isRegisterNumber(param1) && isNumeric(param2)) {
-                int reg = getRegisterNumber(param1);
-                int address = getNumeric(param2);
-                
-                if((reg < 0) || (reg > 15)) throw new SyntaxErrorException("Register Number must be within [0..15]");
-                if((reg & 0x01) == 0x01) throw new SyntaxErrorException("Register Number must be an even number");
-                if((address < 0) || (address > 255)) throw new SyntaxErrorException("Address offset must be within [0..255]");
-                
-                return new byte[]{(byte)0x02, (byte)reg, (byte)(address>>4), (byte)(address&0x0F)};
-            }
-            else
-                throw new SyntaxErrorException("Syntax error in FIM command");
-        }
-    }
-    
-    /**
-     * Class FIN - Fetch indirect
-     * implements the assembler for the FIN command
-     */
-    public static class FIN extends Intel4004Mnemonic {
-        @Override
-        public byte[] getOpCodes(StringTokenizer parameters) throws SyntaxErrorException {
-            if(!parameters.hasMoreElements()) throw new SyntaxErrorException("FIN command requires 1 parameters");
-            String param1 = parameters.nextToken(" ,");
-            
-            if(isRegisterNumber(param1)) {
-                int reg = getConditionNumber(param1);
-                
-                if((reg < 0) || (reg > 15)) throw new SyntaxErrorException("Condition Number must be within [0..15]");
-                if((reg & 0x01) == 0x01) throw new SyntaxErrorException("Register Number must be an even number");
-                
-                return new byte[]{(byte)0x03, (byte)reg};
-            }
-            else
-                throw new SyntaxErrorException("Syntax error in JCN command");
-        }
-    }
-    
-    /**
-     * Class JIN - Jump indirect
-     * implements the assembler for the JIN command
-     */
-    public static class JIN extends Intel4004Mnemonic {
-        @Override
-        public byte[] getOpCodes(StringTokenizer parameters) throws SyntaxErrorException {
-            if(!parameters.hasMoreElements()) throw new SyntaxErrorException("JIN command requires 1 parameters");
-            String param1 = parameters.nextToken(" ,");
-            
-            if(isRegisterNumber(param1)) {
-                int reg = getRegisterNumber(param1);
-                
-                if((reg < 0) || (reg > 15)) throw new SyntaxErrorException("Register Number must be within [0..15]");
-                if((reg & 0x01) == 0x01) throw new SyntaxErrorException("Register Number must be an even number");
-                
-                return new byte[]{(byte)0x03, (byte)(reg | 0x01)};
-            }
-            else
-                throw new SyntaxErrorException("Syntax error in JIN command");
-        }
-    }
-    
-    /**
-     * Class JUN - Jump unconditional
-     * implements the assembler for the JUN command
-     */
-    public static class JUN extends Intel4004Mnemonic {
-        @Override
-        public byte[] getOpCodes(StringTokenizer parameters) throws SyntaxErrorException {
-            if(!parameters.hasMoreElements()) throw new SyntaxErrorException("JUN command requires 1 parameters");
-            String param1 = parameters.nextToken(" ,");
-            
-            if(isNumeric(param1)) {
-                int address = getNumeric(param1);
-                
-                if((address < 0) || (address > 4095)) throw new SyntaxErrorException("Address must be within [0..4095]");
-                
-                return new byte[]{(byte)0x04, (byte)((address >> 8) & 0x0F), (byte)((address >> 4) & 0x0F), (byte)(address & 0x0F)};
-            }
-            else
-                throw new SyntaxErrorException("Syntax error in JUN command");
-        }
-    }
-    
-    /**
-     * Class JMS - Jump unconditional
-     * implements the assembler for the JMS command
-     */
-    public static class JMS extends Intel4004Mnemonic {
-        @Override
-        public byte[] getOpCodes(StringTokenizer parameters) throws SyntaxErrorException {
-            if(!parameters.hasMoreElements()) throw new SyntaxErrorException("JMS command requires 1 parameters");
-            String param1 = parameters.nextToken(" ,");
-            
-            if(isNumeric(param1)) {
-                int address = getNumeric(param1);
-                
-                if((address < 0) || (address > 4095)) throw new SyntaxErrorException("Address must be within [0..4095]");
-                
-                return new byte[]{(byte)0x05, (byte)((address >> 8) & 0x0F), (byte)((address >> 4) & 0x0F), (byte)(address & 0x0F)};
-            }
-            else
-                throw new SyntaxErrorException("Syntax error in JMS command");
-        }
-    }
-    
-    /**
-     * Class INC - Increment
-     * implements the assembler for the INC command
-     */
-    public static class INC extends Intel4004Mnemonic {
-        @Override
-        public byte[] getOpCodes(StringTokenizer parameters) throws SyntaxErrorException {
-            if(!parameters.hasMoreElements()) throw new SyntaxErrorException("INC command requires 1 parameters");
-            String param1 = parameters.nextToken(" ,");
-            
-            if(isRegisterNumber(param1)) {
-                int reg = getRegisterNumber(param1);
-                
-                if((reg < 0) || (reg > 15)) throw new SyntaxErrorException("Register Number must be within [0..15]");
-                
-                return new byte[]{(byte)0x06, (byte)(reg)};
-            }
-            else
-                throw new SyntaxErrorException("Syntax error in INC command");
-        }
-    }
-    
-    /**
-     * Class ISZ - Increment
-     * implements the assembler for the ISZ command
-     */
-    public static class ISZ extends Intel4004Mnemonic {
-        @Override
-        public byte[] getOpCodes(StringTokenizer parameters) throws SyntaxErrorException {
-            if(!parameters.hasMoreElements()) throw new SyntaxErrorException("ISZ command requires 2 parameters");
-            String param1 = parameters.nextToken(" ,");
-            if(!parameters.hasMoreElements()) throw new SyntaxErrorException("ISZ command requires 2 parameters");
-            String param2 = parameters.nextToken(" ,");
-            
-            if(isRegisterNumber(param1) && isNumeric(param2)) {
-                int reg = getRegisterNumber(param1);
-                int address = getNumeric(param2);
-                
-                if((reg < 0) || (reg > 15)) throw new SyntaxErrorException("Register Number must be within [0..15]");
-                if((address < 0) || (address > 255)) throw new SyntaxErrorException("Address must be within [0..255]");
-                
-                return new byte[]{(byte)0x07, (byte)(reg), (byte)((address >> 4) & 0x0F), (byte)(address & 0x0F)};
-            }
-            else
-                throw new SyntaxErrorException("Syntax error in ISZ command");
-        }
-    }
-    
-    /**
-     * Class ADD - Add to accumulator with carry
-     * implements the assembler for the ADD command
-     */
-    public static class ADD extends Intel4004Mnemonic {
-        @Override
-        public byte[] getOpCodes(StringTokenizer parameters) throws SyntaxErrorException {
-            if(!parameters.hasMoreElements()) throw new SyntaxErrorException("ADD command requires 1 parameters");
-            String param1 = parameters.nextToken(" ,");
-            
-            if(isRegisterNumber(param1)) {
-                int reg = getRegisterNumber(param1);
-                
-                if((reg < 0) || (reg > 15)) throw new SyntaxErrorException("Register Number must be within [0..15]");
-                
-                return new byte[]{(byte)0x08, (byte)(reg)};
-            }
-            else
-                throw new SyntaxErrorException("Syntax error in ADD command");
-        }
-    }
-    
-    /**
-     * Class SUB - Subtract from accumulator with carry
-     * implements the assembler for the SUB command
-     */
-    public static class SUB extends Intel4004Mnemonic {
-        @Override
-        public byte[] getOpCodes(StringTokenizer parameters) throws SyntaxErrorException {
-            if(!parameters.hasMoreElements()) throw new SyntaxErrorException("SUB command requires 1 parameters");
-            String param1 = parameters.nextToken(" ,");
-            
-            if(isRegisterNumber(param1)) {
-                int reg = getRegisterNumber(param1);
-                
-                if((reg < 0) || (reg > 15)) throw new SyntaxErrorException("Register Number must be within [0..15]");
-                
-                return new byte[]{(byte)0x09, (byte)(reg)};
-            }
-            else
-                throw new SyntaxErrorException("Syntax error in SUB command");
-        }
-    }
-    
-    /**
-     * Class LD - Load accumulator
-     * implements the assembler for the LD command
-     */
-    public static class LD extends Intel4004Mnemonic {
-        @Override
-        public byte[] getOpCodes(StringTokenizer parameters) throws SyntaxErrorException {
-            if(!parameters.hasMoreElements()) throw new SyntaxErrorException("LD command requires 1 parameters");
-            String param1 = parameters.nextToken(" ,");
-            
-            if(isRegisterNumber(param1)) {
-                int reg = getRegisterNumber(param1);
-                
-                if((reg < 0) || (reg > 15)) throw new SyntaxErrorException("Register Number must be within [0..15]");
-                
-                return new byte[]{(byte)0x0A, (byte)(reg)};
-            }
-            else
-                throw new SyntaxErrorException("Syntax error in LD command");
-        }
-    }
-    
-    /**
-     * Class XCH - Exchange with accumulator
-     * implements the assembler for the XCH command
-     */
-    public static class XCH extends Intel4004Mnemonic {
-        @Override
-        public byte[] getOpCodes(StringTokenizer parameters) throws SyntaxErrorException {
-            if(!parameters.hasMoreElements()) throw new SyntaxErrorException("XCH command requires 1 parameters");
-            String param1 = parameters.nextToken(" ,");
-            
-            if(isRegisterNumber(param1)) {
-                int reg = getRegisterNumber(param1);
-                
-                if((reg < 0) || (reg > 15)) throw new SyntaxErrorException("Register Number must be within [0..15]");
-                
-                return new byte[]{(byte)0x0B, (byte)(reg)};
-            }
-            else
-                throw new SyntaxErrorException("Syntax error in XCH command");
-        }
-    }
-    
-    /**
-     * Class BBL - Branch Back and Load
-     * implements the assembler for the BBL command
-     */
-    public static class BBL extends Intel4004Mnemonic {
-        @Override
-        public byte[] getOpCodes(StringTokenizer parameters) throws SyntaxErrorException {
-            if(!parameters.hasMoreElements()) throw new SyntaxErrorException("BBL command requires 1 parameters");
-            String param1 = parameters.nextToken(" ,");
-            
-            if(isNumeric(param1)) {
-                int value = getNumeric(param1);
-                
-                if((value < 0) || (value > 15)) throw new SyntaxErrorException("Value must be within [0..15]");
-                
-                return new byte[]{(byte)0x0C, (byte)(value)};
-            }
-            else
-                throw new SyntaxErrorException("Syntax error in BBL command");
-        }
-    }
-    
-    /**
-     * Class LDM - Load Data to Accumulator
-     * implements the assembler for the LDM command
-     */
-    public static class LDM extends Intel4004Mnemonic {
-        @Override
-        public byte[] getOpCodes(StringTokenizer parameters) throws SyntaxErrorException {
-            if(!parameters.hasMoreElements()) throw new SyntaxErrorException("LDM command requires 1 parameters");
-            String param1 = parameters.nextToken(" ,");
-            
-            if(isNumeric(param1)) {
-                int value = getNumeric(param1);
-                
-                if((value < 0) || (value > 15)) throw new SyntaxErrorException("Value must be within [0..15]");
-                
-                return new byte[]{(byte)0x0D, (byte)(value)};
-            }
-            else
-                throw new SyntaxErrorException("Syntax error in LDM command");
-        }
-    }
-    
-    /**
-     * Class CLB - Clear Both
-     * implements the assembler for the CLB command
-     */
-    public static class CLB extends Intel4004Mnemonic {
-        @Override
-        public byte[] getOpCodes(StringTokenizer parameters) throws SyntaxErrorException {
-            return new byte[]{(byte)0x0F, (byte)(0x00)};
-        }
-    }
-    
-    /**
-     * Class CLC - Clear Carry
-     * implements the assembler for the CLC command
-     */
-    public static class CLC extends Intel4004Mnemonic {
-        @Override
-        public byte[] getOpCodes(StringTokenizer parameters) throws SyntaxErrorException {
-            return new byte[]{(byte)0x0F, (byte)(0x01)};
-        }
-    }
-    
-    /**
-     * Class IAC - Increment Accumulator
-     * implements the assembler for the IAC command
-     */
-    public static class IAC extends Intel4004Mnemonic {
-        @Override
-        public byte[] getOpCodes(StringTokenizer parameters) throws SyntaxErrorException {
-            return new byte[]{(byte)0x0F, (byte)(0x02)};
-        }
-    }
-    
-    /**
-     * Class CMC - Complement Carry
-     * implements the assembler for the CMC command
-     */
-    public static class CMC extends Intel4004Mnemonic {
-        @Override
-        public byte[] getOpCodes(StringTokenizer parameters) throws SyntaxErrorException {
-            return new byte[]{(byte)0x0F, (byte)(0x03)};
-        }
-    }
-    
-    /**
-     * Class CMA - Complement Accumulator
-     * implements the assembler for the CMA command
-     */
-    public static class CMA extends Intel4004Mnemonic {
-        @Override
-        public byte[] getOpCodes(StringTokenizer parameters) throws SyntaxErrorException {
-            return new byte[]{(byte)0x0F, (byte)(0x04)};
-        }
-    }
-    
-    /**
-     * Class RAL - Rotate Left Accumulator through carry
-     * implements the assembler for the RAL command
-     */
-    public static class RAL extends Intel4004Mnemonic {
-        @Override
-        public byte[] getOpCodes(StringTokenizer parameters) throws SyntaxErrorException {
-            return new byte[]{(byte)0x0F, (byte)(0x05)};
-        }
-    }
-    
-    /**
-     * Class RAR - Rotate Right Accumuluator through carry
-     * implements the assembler for the RAR command
-     */
-    public static class RAR extends Intel4004Mnemonic {
-        @Override
-        public byte[] getOpCodes(StringTokenizer parameters) throws SyntaxErrorException {
-            return new byte[]{(byte)0x0F, (byte)(0x06)};
-        }
-    }
-    
-    /**
-     * Class TCC - Transmit Carry and Clear
-     * implements the assembler for the TCC command
-     */
-    public static class TCC extends Intel4004Mnemonic {
-        @Override
-        public byte[] getOpCodes(StringTokenizer parameters) throws SyntaxErrorException {
-            return new byte[]{(byte)0x0F, (byte)(0x07)};
-        }
-    }
-    
-    /**
-     * Class DAC - Decrement Accumulator
-     * implements the assembler for the DAC command
-     */
-    public static class DAC extends Intel4004Mnemonic {
-        @Override
-        public byte[] getOpCodes(StringTokenizer parameters) throws SyntaxErrorException {
-            return new byte[]{(byte)0x0F, (byte)(0x08)};
-        }
-    }
-    
-    /**
-     * Class TCS - Transfer Carry, Subtract & clear carry
-     * implements the assembler for the TCS command
-     */
-    public static class TCS extends Intel4004Mnemonic {
-        @Override
-        public byte[] getOpCodes(StringTokenizer parameters) throws SyntaxErrorException {
-            return new byte[]{(byte)0x0F, (byte)(0x09)};
-        }
-    }
-    
-    /**
-     * Class STC - Set Carry
-     * implements the assembler for the STC command
-     */
-    public static class STC extends Intel4004Mnemonic {
-        @Override
-        public byte[] getOpCodes(StringTokenizer parameters) throws SyntaxErrorException {
-            return new byte[]{(byte)0x0F, (byte)(0x0A)};
-        }
-    }
-    
-    /**
-     * Class DAA - Decimal Adjust Accumulator
-     * implements the assembler for the DAA command
-     */
-    public static class DAA extends Intel4004Mnemonic {
-        @Override
-        public byte[] getOpCodes(StringTokenizer parameters) throws SyntaxErrorException {
-            return new byte[]{(byte)0x0F, (byte)(0x0B)};
-        }
-    }
-    
-    /**
-     * Class KBP - Keyboard Process
-     * implements the assembler for the KBP command
-     */
-    public static class KBP extends Intel4004Mnemonic {
-        @Override
-        public byte[] getOpCodes(StringTokenizer parameters) throws SyntaxErrorException {
-            return new byte[]{(byte)0x0F, (byte)(0x0C)};
-        }
-    }
-    
-    /**
-     * Class DCL - Designate Command Line
-     * implements the assembler for the DCL command
-     */
-    public static class DCL extends Intel4004Mnemonic {
-        @Override
-        public byte[] getOpCodes(StringTokenizer parameters) throws SyntaxErrorException {
-            return new byte[]{(byte)0x0F, (byte)(0x0D)};
-        }
-    }
-    
-    /**
-     * Class SRC - Send Register Control
-     * implements the assembler for the SRC command
-     */
-    public static class SRC extends Intel4004Mnemonic {
-        @Override
-        public byte[] getOpCodes(StringTokenizer parameters) throws SyntaxErrorException {
-            if(!parameters.hasMoreElements()) throw new SyntaxErrorException("SRC command requires 1 parameters");
-            String param1 = parameters.nextToken(" ,");
-            
-            if(isRegisterNumber(param1)) {
-                int reg = getRegisterNumber(param1);
-                
-                if((reg < 0) || (reg > 15)) throw new SyntaxErrorException("Register Number must be within [0..15]");
-                if((reg & 0x01) == 0x01) throw new SyntaxErrorException("Register Number must be an even number");
-                
-                return new byte[]{(byte)0x02, (byte)(reg | 0x01)};
-            }
-            else
-                throw new SyntaxErrorException("Syntax error in SRC command");
-        }
-    }
-    
-    /**
-     * Class WRM - Write to RAM
-     * implements the assembler for the WRM command
-     */
-    public static class WRM extends Intel4004Mnemonic {
-        @Override
-        public byte[] getOpCodes(StringTokenizer parameters) throws SyntaxErrorException {
-            return new byte[]{(byte)0x0E, (byte)(0x00)};
-        }
-    }
-    
-    /**
-     * Class WMP - Write to RAM IO
-     * implements the assembler for the WMP command
-     */
-    public static class WMP extends Intel4004Mnemonic {
-        @Override
-        public byte[] getOpCodes(StringTokenizer parameters) throws SyntaxErrorException {
-            return new byte[]{(byte)0x0E, (byte)(0x01)};
-        }
-    }
-    
-    /**
-     * Class WRR - Write to ROM IO
-     * implements the assembler for the WRR command
-     */
-    public static class WRR extends Intel4004Mnemonic {
-        @Override
-        public byte[] getOpCodes(StringTokenizer parameters) throws SyntaxErrorException {
-            return new byte[]{(byte)0x0E, (byte)(0x02)};
-        }
-    }
-    
-    /**
-     * Class WPM - Write to Program Memory
-     * implements the assembler for the WPM command
-     */
-    public static class WPM extends Intel4004Mnemonic {
-        @Override
-        public byte[] getOpCodes(StringTokenizer parameters) throws SyntaxErrorException {
-            return new byte[]{(byte)0x0E, (byte)(0x03)};
-        }
-    }
-    
-    /**
-     * Class WR0 - Write to RAM status character 0
-     * implements the assembler for the WR0 command
-     */
-    public static class WR0 extends Intel4004Mnemonic {
-        @Override
-        public byte[] getOpCodes(StringTokenizer parameters) throws SyntaxErrorException {
-            return new byte[]{(byte)0x0E, (byte)(0x04)};
-        }
-    }
-    
-    /**
-     * Class WR1 - Write to RAM status character 0
-     * implements the assembler for the WR1 command
-     */
-    public static class WR1 extends Intel4004Mnemonic {
-        @Override
-        public byte[] getOpCodes(StringTokenizer parameters) throws SyntaxErrorException {
-            return new byte[]{(byte)0x0E, (byte)(0x05)};
-        }
-    }
-    
-    /**
-     * Class WR2 - Write to RAM status character 0
-     * implements the assembler for the WR2 command
-     */
-    public static class WR2 extends Intel4004Mnemonic {
-        @Override
-        public byte[] getOpCodes(StringTokenizer parameters) throws SyntaxErrorException {
-            return new byte[]{(byte)0x0E, (byte)(0x06)};
-        }
-    }
-    
-    /**
-     * Class WR3 - Write to RAM status character 0
-     * implements the assembler for the WR3 command
-     */
-    public static class WR3 extends Intel4004Mnemonic {
-        @Override
-        public byte[] getOpCodes(StringTokenizer parameters) throws SyntaxErrorException {
-            return new byte[]{(byte)0x0E, (byte)(0x07)};
-        }
-    }
-    
-    /**
-     * Class SBM - Subtract RAM from Accumulator with borrow
-     * implements the assembler for the WR0 command
-     */
-    public static class SBM extends Intel4004Mnemonic {
-        @Override
-        public byte[] getOpCodes(StringTokenizer parameters) throws SyntaxErrorException {
-            return new byte[]{(byte)0x0E, (byte)(0x08)};
-        }
-    }
-    
-    /**
-     * Class RDM - Read RAM to Accumulator
-     * implements the assembler for the RDM command
-     */
-    public static class RDM extends Intel4004Mnemonic {
-        @Override
-        public byte[] getOpCodes(StringTokenizer parameters) throws SyntaxErrorException {
-            return new byte[]{(byte)0x0E, (byte)(0x09)};
-        }
-    }
-    
-    /**
-     * Class RDR - Read ROM IO to Accumulator
-     * implements the assembler for the RDR command
-     */
-    public static class RDR extends Intel4004Mnemonic {
-        @Override
-        public byte[] getOpCodes(StringTokenizer parameters) throws SyntaxErrorException {
-            return new byte[]{(byte)0x0E, (byte)(0x0A)};
-        }
-    }
-    
-    /**
-     * Class ADM - Add RAM to Accumulator
-     * implements the assembler for the ADM command
-     */
-    public static class ADM extends Intel4004Mnemonic {
-        @Override
-        public byte[] getOpCodes(StringTokenizer parameters) throws SyntaxErrorException {
-            return new byte[]{(byte)0x0E, (byte)(0x0B)};
-        }
-    }
-    
-    /**
-     * Class RD0 - Read RAM status character 0 to Accumulator
-     * implements the assembler for the RD0 command
-     */
-    public static class RD0 extends Intel4004Mnemonic {
-        @Override
-        public byte[] getOpCodes(StringTokenizer parameters) throws SyntaxErrorException {
-            return new byte[]{(byte)0x0E, (byte)(0x0C)};
-        }
-    }
-    
-    /**
-     * Class RD1 - Read RAM status character 1 to Accumulator
-     * implements the assembler for the RD1 command
-     */
-    public static class RD1 extends Intel4004Mnemonic {
-        @Override
-        public byte[] getOpCodes(StringTokenizer parameters) throws SyntaxErrorException {
-            return new byte[]{(byte)0x0E, (byte)(0x0D)};
-        }
-    }
-    
-    /**
-     * Class RD2 - Read RAM status character 2 to Accumulator
-     * implements the assembler for the RD2 command
-     */
-    public static class RD2 extends Intel4004Mnemonic {
-        @Override
-        public byte[] getOpCodes(StringTokenizer parameters) throws SyntaxErrorException {
-            return new byte[]{(byte)0x0E, (byte)(0x0E)};
-        }
-    }
-    
-    /**
-     * Class RD3 - Read RAM status character 3 to Accumulator
-     * implements the assembler for the RD3 command
-     */
-    public static class RD3 extends Intel4004Mnemonic {
-        @Override
-        public byte[] getOpCodes(StringTokenizer parameters) throws SyntaxErrorException {
-            return new byte[]{(byte)0x0E, (byte)(0x0F)};
-        }
-    }
-    
-    /**
-     * Creates a new instance of Intel4004Debugger with no RAM or ROM
-     */
+    /** JCN condition names by number (bit 3 invert, 2 A=0, 1 C=1, 0 TEST=0). */
+    public static final String[] CONDITION_NAMES = {
+        "0", "T", "C", "CT", "Z", "ZT", "ZC", "ZCT",
+        "N", "NT", "NC", "NCT", "NZ", "NZT", "NZC", "NZCT" };
+
+    private static final String[] ACC_OPS = {
+        "CLB", "CLC", "IAC", "CMC", "CMA", "RAL", "RAR", "TCC",
+        "DAC", "TCS", "STC", "DAA", "KBP", "DCL" };
+    private static final String[] IO_OPS = {
+        "WRM", "WMP", "WRR", "WPM", "WR0", "WR1", "WR2", "WR3",
+        "SBM", "RDM", "RDR", "ADM", "RD0", "RD1", "RD2", "RD3" };
+    private static final String[] REG_OPS = { // high nibble 6, 8..B: one register operand
+        null, null, null, null, null, null, "INC", null, "ADD", "SUB", "LD", "XCH" };
+
+    private final List<String> registerNames = new ArrayList<>();
+
     public Intel4004Debugger() {
-        super();
-        this.registerNames.add("A");
-        this.registerNames.add("C");
-        for(int i=0; i<16; i++)
-            this.registerNames.add("R"+i);
-        for(int i=0; i<8; i++) 
-            this.registerNames.add("P"+i);
-        this.registerNames.add("PC");
-        for(int i=0; i<3; i++)
-            this.registerNames.add("Stack"+i);
-        this.registerNames.add("DtRamBnk");
-        this.registerNames.add("RegCtrl");
+        this(new MCS4());
     }
 
-    /**
-     * Returns the code length at a given memory locatio
-     * 
-     * @param address (long) the memory location
-     * @return the code length (long)
-     * @throws MemoryException if there was a problem with the memory
-     * @throws OpCodeException if the opcode was incorrect
-     */
-    @Override
-    public long getCodeLength(long address) throws MemoryException, OpCodeException {
-        return this.getCodeAndLength(address).getCodeLength();
+    public Intel4004Debugger(MCS4 system) {
+        super(system);
+        Collections.addAll(this.registerNames, "A", "C", "PC");
+        for (int i = 0; i < 16; i++) {
+            this.registerNames.add("R" + i);
+        }
+        for (int i = 0; i < 8; i++) {
+            this.registerNames.add("P" + i);
+        }
+        Collections.addAll(this.registerNames, "Stack0", "Stack1", "Stack2", "SRC", "DCL", "TEST");
     }
 
-    /**
-     * Returns the opcode mnemonic at a given memory locatio
-     * 
-     * @param address (long) the memory location
-     * @return the mnemonic (String)
-     * @throws MemoryException if there was a problem with the memory
-     * @throws OpCodeException if the opcode was incorrect
-     */
-    @Override
-    public String getCode(long address) throws MemoryException, OpCodeException {
-        return this.getCodeAndLength(address).getCode();
+    /** Opens the generic debugger window with a 4004 and an empty ROM. */
+    public static void main(String[] args) {
+        Intel4004Debugger cpu = new Intel4004Debugger();
+        SwingUtilities.invokeLater(() -> new DebuggerGUI(cpu));
     }
 
-    /**
-     * Returns the code length and opcode mnemonic for the operation at the
-     * given memory address
-     * 
-     * @param address (long) the address
-     * @return the code and length
-     * @throws MemoryException if the memory address is incorrect
-     * @throws OpCodeException if there is an error with the opcode
-     */
-    @Override
-    public CodeAndLength getCodeAndLength(long address) throws MemoryException, OpCodeException {
-        int opCode1 = Byte.toUnsignedInt(this.readMemory4(address, true));
-        int opCode2 = Byte.toUnsignedInt(this.readMemory4(address+1, true));
-        int opCode3 = Byte.toUnsignedInt(this.readMemory4(address+2, true));
-        int opCode4 = Byte.toUnsignedInt(this.readMemory4(address+3, true));
-        
-        switch (opCode1) {
-            case 0x00:  // NOP
-                return new CodeAndLength(2, "NOP");
-                
-            case 0x01:  // JCN
-                return new CodeAndLength(4, "JCN " + conditionNames[opCode2] + " $" + Integer.toHexString((opCode3<<4) | opCode4));
-                
-            case 0x02:  // FIM & SRC
-                switch (opCode2 & 0x01) {
-                    case 0x00:  // FIM
-                        return new CodeAndLength(4, "FIM P" + (opCode2>>1) + ", $" + Integer.toHexString((opCode3<<4) | opCode4));
+    // ------------------------------------------------------------------
+    // Disassembler
+    // ------------------------------------------------------------------
 
-                    case 0x01:  // SRC
-                        return new CodeAndLength(2, "SRC P" + (opCode2>>1));
-                        
-                    default:
-                        throw new OpCodeException("OpCode " + opCode1 + "/" + opCode2 + " invalid");
-                }
-                
-            case 0x03:  // FIN & JIN
-                switch (opCode2 & 0x01) {
-                    case 0x00:  // FIN
-                        return new CodeAndLength(2, "FIN P" + (opCode2>>1));
-                        
-                    case 0x01:  // JIN
-                        return new CodeAndLength(2, "JIN P" + (opCode2>>1));
-                        
-                    default:
-                        throw new OpCodeException("OpCode " + opCode1 + "/" + opCode2 + " invalid");
-                }
-                
-            case 0x04:  // JUN
-                return new CodeAndLength(4, "JUN $" + Integer.toHexString((opCode2<<8) | (opCode3<<4) | opCode4));
-                
-            case 0x05:  // JMS
-                return new CodeAndLength(4, "JMS $" + Integer.toHexString((opCode2<<8) | (opCode3<<4) | opCode4));
-                
-            case 0x06:  // INC
-                return new CodeAndLength(2, "INC R" + opCode2);
-                
-            case 0x07:  // ISZ
-                return new CodeAndLength(4, "ISZ R" + opCode2 + ", $" + Integer.toHexString((opCode3<<4) | opCode4));
-                
-            case 0x08:  // ADD
-                return new CodeAndLength(2, "ADD R" + opCode2);
-                
-            case 0x09:  // SUB
-                return new CodeAndLength(2, "SUB R" + opCode2);
-                
-            case 0x0A:  // LD
-                return new CodeAndLength(2, "LD R" + opCode2);
-                
-            case 0x0B:  // XCHG
-                return new CodeAndLength(2, "XCHG R" + opCode2);
-                
-            case 0x0C:  // BBL
-                return new CodeAndLength(2, "BBL $" + Integer.toHexString(opCode2));
-                
-            case 0x0D:  // LDM
-                return new CodeAndLength(2, "LDM $" + Integer.toHexString(opCode2));
-                
-            case 0x0E:  // Various ram/rom control commands
-                switch (opCode2) {
-                    case 0x00:  // WRM
-                        return new CodeAndLength(2, "WRM");
-                        
-                    case 0x01:  // WMP
-                        return new CodeAndLength(2, "WMP");
-                        
-                    case 0x02:  // WRR
-                        return new CodeAndLength(2, "WRR");
-                        
-                    case 0x03:  // WPM
-                        return new CodeAndLength(2, "WPM");
-                        
-                    case 0x04:  // WR0
-                        return new CodeAndLength(2, "WR0");
-                        
-                    case 0x05:  // WR1
-                        return new CodeAndLength(2, "WR1");
-                        
-                    case 0x06:  // WR2
-                        return new CodeAndLength(2, "WR2");
-                        
-                    case 0x07:  // WR3
-                        return new CodeAndLength(2, "WR3");
-                        
-                    case 0x08:  // SBM
-                        return new CodeAndLength(2, "SBM");
-                        
-                    case 0x09:  // RDM
-                        return new CodeAndLength(2, "RDM");
-                        
-                    case 0x0A:  // RDR
-                        return new CodeAndLength(2, "RDR");
-                        
-                    case 0x0B:  // ADM
-                        return new CodeAndLength(2, "ADM");
-                        
-                    case 0x0C:  // RD0
-                        return new CodeAndLength(2, "RD0");
-                        
-                    case 0x0D:  // RD1
-                        return new CodeAndLength(2, "RD1");
-                        
-                    case 0x0E:  // RD2
-                        return new CodeAndLength(2, "RD2");
-                        
-                    case 0x0F:  // RD3
-                        return new CodeAndLength(2, "RD3");
-                        
-                    default:
-                        throw new OpCodeException("OpCode " + opCode1 + "/" + opCode2 + " invalid");
-                }
-                
-            case 0x0F:  // Various accumulator commands
-                switch (opCode2) {
-                    case 0x00:  // CLB
-                        return new CodeAndLength(2, "CLB");
-                        
-                    case 0x01:  // CLC
-                        return new CodeAndLength(2, "CLC");
-                        
-                    case 0x02:  // IAC
-                        return new CodeAndLength(2, "IAC");
-                        
-                    case 0x03:  // CMC
-                        return new CodeAndLength(2, "CMC");
-                        
-                    case 0x04:  // CMA
-                        return new CodeAndLength(2, "CMA");
-                        
-                    case 0x05:  // RAL
-                        return new CodeAndLength(2, "RAL");
-                        
-                    case 0x06:  // RAR
-                        return new CodeAndLength(2, "RAR");
-                        
-                    case 0x07:  // TCC
-                        return new CodeAndLength(2, "TCC");
-                        
-                    case 0x08:  // DAC
-                        return new CodeAndLength(2, "DAC");
-                        
-                    case 0x09:  // TCS
-                        return new CodeAndLength(2, "TCS");
-                        
-                    case 0x0A:  // STC
-                        return new CodeAndLength(2, "STC");
-                        
-                    case 0x0B:  // DAA
-                        return new CodeAndLength(2, "DAA");
-                        
-                    case 0x0C:  // KBP
-                        return new CodeAndLength(2, "KBP");
-                        
-                    case 0x0E:  // DCL
-                        return new CodeAndLength(2, "DCL");
-                        
-                    default:
-                        throw new OpCodeException("OpCode " + opCode1 + "/" + opCode2 + " invalid");
-                }
-                
+    /** Length in bytes of the instruction with this first byte. */
+    public static int instructionLength(int op) {
+        switch (op >> 4) {
+            case 0x1: case 0x4: case 0x5: case 0x7: return 2;
+            case 0x2: return (op & 1) == 0 ? 2 : 1;     // FIM / SRC
+            default: return 1;
+        }
+    }
+
+    /** Disassembles the instruction op (and its second byte b2, if any) at address. */
+    public static String disassemble(int address, int op, int b2) {
+        int lo = op & 0xF;
+        int pageTarget = ((address + 2) & 0xF00) | b2;
+        switch (op >> 4) {
+            case 0x0: return op == 0 ? "NOP" : String.format("DB $%02X", op);
+            case 0x1: return String.format("JCN %s, $%03X", CONDITION_NAMES[lo], pageTarget);
+            case 0x2: return (lo & 1) == 0 ? String.format("FIM P%d, $%02X", lo >> 1, b2) : "SRC P" + (lo >> 1);
+            case 0x3: return ((lo & 1) == 0 ? "FIN P" : "JIN P") + (lo >> 1);
+            case 0x4: return String.format("JUN $%03X", lo << 8 | b2);
+            case 0x5: return String.format("JMS $%03X", lo << 8 | b2);
+            case 0x7: return String.format("ISZ R%d, $%03X", lo, pageTarget);
+            case 0xC: return "BBL " + lo;
+            case 0xD: return "LDM " + lo;
+            case 0xE: return IO_OPS[lo];
+            case 0xF: return lo < ACC_OPS.length ? ACC_OPS[lo] : String.format("DB $%02X", op);
+            default:  return REG_OPS[op >> 4] + " R" + lo;
+        }
+    }
+
+    @Override
+    public CodeAndLength getCodeAndLength(long address) {
+        int a = (int)address & 0xFFF;
+        int op = this.system.readRom(a);
+        int len = instructionLength(op);
+        int b2 = len == 2 ? this.system.readRom(a + 1) : 0;
+        return new CodeAndLength(len, disassemble(a, op, b2));
+    }
+
+    @Override
+    public long getCodeLength(long address) {
+        return getCodeAndLength(address).getCodeLength();
+    }
+
+    @Override
+    public String getCode(long address) {
+        return getCodeAndLength(address).getCode();
+    }
+
+    // ------------------------------------------------------------------
+    // Assembler (one instruction)
+    // ------------------------------------------------------------------
+
+    @Override
+    public byte[] translate(String line) throws SyntaxErrorException {
+        String text = line.trim().toUpperCase(Locale.ROOT);
+        int space = text.indexOf(' ');
+        String mnemonic = space < 0 ? text : text.substring(0, space);
+        String[] args = space < 0 ? new String[0] : text.substring(space + 1).trim().split("\\s*,\\s*|\\s+");
+        if (mnemonic.equals("XCHG")) {
+            mnemonic = "XCH";       // the name of the old debugger
+        }
+
+        int i = indexOf(ACC_OPS, mnemonic);
+        if (i >= 0) {
+            noArgs(mnemonic, args);
+            return bytes(0xF0 | i);
+        }
+        i = indexOf(IO_OPS, mnemonic);
+        if (i >= 0) {
+            noArgs(mnemonic, args);
+            return bytes(0xE0 | i);
+        }
+        i = indexOf(REG_OPS, mnemonic);
+        if (i >= 0) {
+            args(mnemonic, args, 1);
+            return bytes(i << 4 | register(args[0]));
+        }
+        switch (mnemonic) {
+            case "NOP":
+                noArgs(mnemonic, args);
+                return bytes(0x00);
+            case "JCN":
+                args(mnemonic, args, 2);
+                return bytes(0x10 | condition(args[0]), number(args[1], 0xFFF) & 0xFF);
+            case "FIM":
+                args(mnemonic, args, 2);
+                return bytes(0x20 | pair(args[0]) << 1, number(args[1], 0xFF));
+            case "SRC":
+                args(mnemonic, args, 1);
+                return bytes(0x21 | pair(args[0]) << 1);
+            case "FIN":
+                args(mnemonic, args, 1);
+                return bytes(0x30 | pair(args[0]) << 1);
+            case "JIN":
+                args(mnemonic, args, 1);
+                return bytes(0x31 | pair(args[0]) << 1);
+            case "JUN":
+            case "JMS": {
+                args(mnemonic, args, 1);
+                int a = number(args[0], 0xFFF);
+                return bytes((mnemonic.equals("JUN") ? 0x40 : 0x50) | a >> 8, a & 0xFF);
+            }
+            case "ISZ":
+                args(mnemonic, args, 2);
+                return bytes(0x70 | register(args[0]), number(args[1], 0xFFF) & 0xFF);
+            case "BBL":
+                args(mnemonic, args, 1);
+                return bytes(0xC0 | number(args[0], 0xF));
+            case "LDM":
+                args(mnemonic, args, 1);
+                return bytes(0xD0 | number(args[0], 0xF));
             default:
-                throw new OpCodeException("OpCode " + opCode1 + "/" + opCode2 + " invalid");
+                throw new SyntaxErrorException("Unknown instruction <" + line.trim() + ">");
         }
     }
 
-    /**
-     * Returns the machine code for a given opcode Mnemonic
-     * 
-     * @param mnemonic (String) the opcode mnemonic
-     * @return the machine code (byte[])
-     * @throws SyntaxErrorException 
-     */
-    @Override
-    public byte[] translate(String mnemonic) throws SyntaxErrorException {
-        mnemonic = mnemonic.toUpperCase();
-        StringTokenizer st = new StringTokenizer(mnemonic);
-        
-        String mnem1 = st.nextToken();
-        
+    private static int indexOf(String[] names, String name) {
+        for (int i = 0; i < names.length; i++) {
+            if (name.equals(names[i])) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private static byte[] bytes(int... values) {
+        byte[] b = new byte[values.length];
+        for (int i = 0; i < values.length; i++) {
+            b[i] = (byte)values[i];
+        }
+        return b;
+    }
+
+    private static void noArgs(String mnemonic, String[] args) throws SyntaxErrorException {
+        args(mnemonic, args, 0);
+    }
+
+    private static void args(String mnemonic, String[] args, int count) throws SyntaxErrorException {
+        if (args.length != count) {
+            throw new SyntaxErrorException(mnemonic + " needs " + count + " operand" + (count == 1 ? "" : "s"));
+        }
+    }
+
+    static int number(String text, int max) throws SyntaxErrorException {
+        int value;
         try {
-            String className = Intel4004Debugger.class.getName() + "$" + mnem1;
-            Class<?> theClass = Class.forName(className);
-            Object theObj = theClass.getDeclaredConstructor().newInstance();
-            
-            Z80Debugger.Mnemonic mnem = (Z80Debugger.Mnemonic)theObj;
-            
-            
-            byte[] opCodes = mnem.getOpCodes(st);
-            
-            return opCodes;
+            if (text.startsWith("$")) {
+                value = Integer.parseInt(text.substring(1), 16);
+            }
+            else if (text.startsWith("0X")) {
+                value = Integer.parseInt(text.substring(2), 16);
+            }
+            else if (text.startsWith("B") && text.length() > 1) {
+                value = Integer.parseInt(text.substring(1), 2);
+            }
+            else if (text.endsWith("H") && text.length() > 1) {
+                value = Integer.parseInt(text.substring(0, text.length() - 1), 16);
+            }
+            else {
+                value = Integer.parseInt(text);
+            }
         }
-        catch (SyntaxErrorException sex) {
-            throw sex;
+        catch (NumberFormatException ex) {
+            throw new SyntaxErrorException(text + " is not a number");
         }
-        catch (ReflectiveOperationException ex) {
-            Logger.getLogger(DebuggerGUI.class.getName()).log(Level.SEVERE, null, ex);
-            throw new SyntaxErrorException("Syntax error in <" + mnemonic + ">");
+        if (value < 0 || value > max) {
+            throw new SyntaxErrorException(text + " is out of range 0.." + max);
         }
+        return value;
     }
 
-    /**
-     * Returns the list of all register names
-     * 
-     * @return the register names (List)
-     */
+    private static int register(String text) throws SyntaxErrorException {
+        if (text.startsWith("R")) {
+            return number(text.substring(1), 15);
+        }
+        return number(text, 15);
+    }
+
+    private static int pair(String text) throws SyntaxErrorException {
+        if (text.startsWith("P")) {
+            return number(text.substring(1), 7);
+        }
+        if (text.endsWith("P")) {
+            return number(text.substring(0, text.length() - 1), 7);
+        }
+        return number(text, 7);
+    }
+
+    private static int condition(String text) throws SyntaxErrorException {
+        int i = indexOf(CONDITION_NAMES, text);
+        if (i >= 0) {
+            return i;
+        }
+        switch (text) {                     // other spellings
+            case "TZ": return 4 | 1;
+            case "CZ": return 4 | 2;
+            case "NN": return 0;
+            default: break;
+        }
+        // letters in any order, e.g. "NCZ"
+        int value = 0;
+        for (char ch : text.toCharArray()) {
+            int bit = ch == 'N' ? 8 : ch == 'Z' ? 4 : ch == 'C' ? 2 : ch == 'T' ? 1 : -1;
+            if (bit < 0 || (value & bit) != 0) {
+                return number(text, 15);
+            }
+            value |= bit;
+        }
+        return value;
+    }
+
+    // ------------------------------------------------------------------
+    // Registers
+    // ------------------------------------------------------------------
+
     @Override
     public List<String> getRegisterNames() {
         return this.registerNames;
     }
 
-    /**
-     * Sets the value of a register identified by name
-     * 
-     * @param registerName (String) the register name
-     * @param registerValue (long) the new value
-     * @throws IllegalRegisterException if the register doesn't exist
-     * @throws IllegalRegisterValueException if the value does not fit in the register
-     */
     @Override
-    public void setRegisterValue(String registerName, long registerValue) throws IllegalRegisterException, IllegalRegisterValueException {
-        switch (registerName) {
-            case "A":
-                if((registerValue < 0) || (registerValue >= 16)) throw new IllegalRegisterValueException("Register A value must be within [0..15]");
-                this.regA = (byte)registerValue;
-                break;
-                
-            case "C":
-                switch ((int)registerValue) {
-                    case 0:
-                        this.carry = false;
-                        break;
-                    case 1:
-                        this.carry = true;
-                        break;
-                    default:
-                        throw new IllegalRegisterValueException("Register C value must be within [0..1]");
-                }
-                break;
-                
-            case "PC":
-                if((registerValue < 0) || (registerValue >= 4096)) throw new IllegalRegisterValueException("Register PC value must be within [0..4095]");
-                this.regPC = (short)registerValue;
-                break;
-                
-            case "DtRamBnk":
-                if((registerValue < 0) || (registerValue >= 16)) throw new IllegalRegisterValueException("Register DtRamBnk value must be within [0..15]");;
-                this.regDataRamBank = (byte)registerValue;
-                break;
-                
-            case "RegCtrl":
-                if((registerValue < 0) || (registerValue >= 256)) throw new IllegalRegisterValueException("Register RegCtrl value must be within [0..255]");
-                this.regRegisterControl = (byte)registerValue;
-                break;
-                
+    public long getRegisterValue(String name) throws IllegalRegisterException {
+        switch (name) {
+            case "A": return this.acc;
+            case "C": return this.carry;
+            case "PC": return this.pc;
+            case "SRC": return this.src;
+            case "DCL": return this.dcl;
+            case "TEST": return this.testPin ? 1 : 0;
             default:
-                if(registerName.startsWith("Stack")) {
-                    try {
-                        int stackNum = Integer.parseInt(registerName.substring(5));
-                        if((stackNum >= 0) && (stackNum <= 2)) {
-                            if((registerValue < 0) || (registerValue >= 4096)) throw new IllegalRegisterValueException("Register " + registerName + " value must be within [0..4095]");
-                            this.stacks[stackNum] = (short)registerValue;
-                            return;
-                        }
-                    }
-                    catch (NumberFormatException ex) {
-                        // Don't do nothing here
-                    }
+                int n = indexed(name);
+                if (name.startsWith("Stack")) {
+                    return getStack(n);
                 }
-                else if(registerName.startsWith("R")) {
-                    try {
-                        int regNum = Integer.parseInt(registerName.substring(1));
-                        if((regNum >= 0) && (regNum <= 15)) {
-                            if((registerValue < 0) || (registerValue >= 16)) throw new IllegalRegisterValueException("Register " + registerName + " value must be within [0..15]");
-                            this.regIndex[regNum] = (byte)registerValue;
-                            return;
-                        }
-                    }
-                    catch (NumberFormatException ex) {
-                        // Don't do nothing here
-                    }
-                }
-                else if(registerName.startsWith("P")) {
-                    try {
-                        int regNum = Integer.parseInt(registerName.substring(1));
-                        if((regNum >= 0) && (regNum <= 7)) {
-                            if((registerValue < 0) || (registerValue >= 256)) throw new IllegalRegisterValueException("Register " + registerName + " value must be within [0..255]");
-                            this.regIndex[regNum * 2] = (byte)(registerValue >> 4);
-                            this.regIndex[regNum * 2 + 1] = (byte)(registerValue & 0x0F);
-                            return;
-                        }
-                    }
-                    catch (NumberFormatException ex) {
-                        // Don't do nothing here
-                    }
-                }
-                throw new IllegalRegisterException("Register " + registerName + " does not exist");
+                return name.charAt(0) == 'R' ? this.reg[n] : getPair(n);
         }
     }
 
-    /**
-     * Returns the value of a certain register identified by name
-     * 
-     * @param registerName (String) the register name
-     * @return the content of the register (long)
-     * @throws IllegalRegisterException if the register doesn't exist
-     */
     @Override
-    public long getRegisterValue(String registerName) throws IllegalRegisterException {
-        switch (registerName) {
-            case "A":
-                return this.regA;
-                
-            case "C":
-                return this.carry ? 1 : 0;
-                
-            case "PC":
-                return this.regPC;
-                
-            case "DtRamBnk": 
-                return this.regDataRamBank;
-                
-            case "RegCtrl":
-                return this.regRegisterControl;
-                
+    public void setRegisterValue(String name, long value) throws IllegalRegisterException, IllegalRegisterValueException {
+        int size = getRegisterSize(name);
+        if (value < 0 || value >= 1L << size) {
+            throw new IllegalRegisterValueException("Register " + name + " value must be within [0.." + ((1 << size) - 1) + "]");
+        }
+        int v = (int)value;
+        switch (name) {
+            case "A": this.acc = v; break;
+            case "C": this.carry = v; break;
+            case "PC": this.pc = v; break;
+            case "SRC": this.src = v; break;
+            case "DCL": this.dcl = v; break;
+            case "TEST": this.testPin = v == 1; break;
             default:
-                if(registerName.startsWith("Stack")) {
-                    try {
-                        int stackNum = Integer.parseInt(registerName.substring(5));
-                        if((stackNum >= 0) && (stackNum <= 2))
-                            return this.stacks[stackNum];
-                    }
-                    catch (NumberFormatException ex) {
-                        // Don't do nothing here
-                    }
+                int n = indexed(name);
+                if (name.startsWith("Stack")) {
+                    setStack(n, v);
                 }
-                else if(registerName.startsWith("R")) {
-                    try {
-                        int regNum = Integer.parseInt(registerName.substring(1));
-                        if((regNum >= 0) && (regNum <= 15))
-                            return this.regIndex[regNum];
-                    }
-                    catch (NumberFormatException ex) {
-                        // Don't do nothing here
-                    }
+                else if (name.charAt(0) == 'R') {
+                    this.reg[n] = v;
                 }
-                else if(registerName.startsWith("P")) {
-                    try {
-                        int regNum = Integer.parseInt(registerName.substring(1));
-                        if((regNum >= 0) && (regNum <= 7))
-                            return (Byte.toUnsignedInt(this.regIndex[regNum*2]) << 4) | Byte.toUnsignedInt(this.regIndex[regNum*2 + 1]);
-                    }
-                    catch (NumberFormatException ex) {
-                        // Don't do nothing here
-                    }
+                else {
+                    setPair(n, v);
                 }
-                throw new IllegalRegisterException("Register " + registerName + " does not exist");
+                break;
         }
     }
 
-    /**
-     * Returns the program counter register
-     * 
-     * @return the program counter (long)
-     */
+    @Override
+    public int getRegisterSize(String name) throws IllegalRegisterException {
+        switch (name) {
+            case "A": return 4;
+            case "C": case "TEST": return 1;
+            case "PC": return 12;
+            case "SRC": return 8;
+            case "DCL": return 3;
+            default:
+                indexed(name);
+                return name.startsWith("Stack") ? 12 : name.charAt(0) == 'R' ? 4 : 8;
+        }
+    }
+
+    /** Number of R0..R15, P0..P7 or Stack0..2. */
+    private int indexed(String name) throws IllegalRegisterException {
+        if (this.registerNames.contains(name)) {
+            return Integer.parseInt(name.replaceAll("\\D", ""));
+        }
+        throw new IllegalRegisterException("Register " + name + " does not exist");
+    }
+
     @Override
     public long getProgramCounter() {
-        return this.regPC;
+        return this.pc;
     }
 
-    /**
-     * Sets the program counter register
-     * 
-     * @param programCounter (long) the new pc
-     * @throws IllegalRegisterValueException if the value is out of bounds
-     */
     @Override
     public void setProgramCounter(long programCounter) throws IllegalRegisterValueException {
-        if((programCounter < 0) || (programCounter >= 4096)) throw new IllegalRegisterValueException("Register PC value must be withing [0..4095]");
-        this.regPC = (short)programCounter;
+        if (programCounter < 0 || programCounter >= MCS4.ROM_SIZE) {
+            throw new IllegalRegisterValueException("Register PC value must be within [0..4095]");
+        }
+        this.pc = (int)programCounter;
     }
 
-    /**
-     * Returns the register size in bits identified by name
-     * 
-     * @param registerName (String) the register name
-     * @return the register size (int)
-     * @throws IllegalRegisterException if the register does not exist 
-     */
     @Override
-    public int getRegisterSize(String registerName) throws IllegalRegisterException {
-        switch (registerName) {
-            case "A":
-                return 4;
-                
-            case "C":
-                return 1;
-                
-            case "PC":
-                return 12;
-                
-            case "DtRamBnk": 
-                return 4;
-                
-            case "RegCtrl":
-                return 8;
-                
-            default:
-                if(registerName.startsWith("Stack")) {
-                    try {
-                        int stackNum = Integer.parseInt(registerName.substring(5));
-                        if((stackNum >= 0) && (stackNum <= 2))
-                            return 12;
-                    }
-                    catch (NumberFormatException ex) {
-                        // Don't do nothing here
-                    }
-                }
-                else if(registerName.startsWith("R")) {
-                    try {
-                        int regNum = Integer.parseInt(registerName.substring(1));
-                        if((regNum >= 0) && (regNum <= 15))
-                            return 4;
-                    }
-                    catch (NumberFormatException ex) {
-                        // Don't do nothing here
-                    }
-                }
-                else if(registerName.startsWith("P")) {
-                    try {
-                        int regNum = Integer.parseInt(registerName.substring(1));
-                        if((regNum >= 0) && (regNum <= 7))
-                            return 8;
-                    }
-                    catch (NumberFormatException ex) {
-                        // Don't do nothing here
-                    }
-                }
-                throw new IllegalRegisterException("Register " + registerName + " does not exist");
+    public byte readMemoryByte(long address) throws MemoryException {
+        checkAddress(address);
+        return (byte)this.system.readRom((int)address);
+    }
+
+    @Override
+    public void writeMemoryByte(long address, byte value) throws MemoryException {
+        checkAddress(address);
+        this.system.writeRom((int)address, value & 0xFF);
+    }
+
+    private static void checkAddress(long address) throws MemoryException {
+        if (address < 0 || address >= MCS4.ROM_SIZE) {
+            throw new MemoryException("No ROM at address " + Long.toHexString(address));
         }
     }
 
-    /**
-     * Reads a byte (in this case 4-bit nibble) from the program memory at a 
-     * given address
-     * 
-     * @param address (long) the address
-     * @return the content at this address (byte)
-     * @throws MemoryException 
-     */
     @Override
-    public byte readMemoryByte(long address) throws MemoryException {
-        return this.readMemory4(address, true);
-    }
-
-    /**
-     * Writes a byte (in this case 4-bit nibble) to the program memory at a
-     * given address
-     * 
-     * @param address (long) the address
-     * @param value the value to be stored (byte)
-     * @throws MemoryException 
-     */
-    @Override
-    public void writeMemoryByte(long address, byte value) throws MemoryException {
-        this.writeMemory4(address, value, true);
+    public int runNextOpCode() throws OpCodeException {
+        return super.runNextOpCode();
     }
 }

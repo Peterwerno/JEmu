@@ -15,7 +15,8 @@ mvn exec:java               # start the Seiko UC-2000 emulator (needs UC2000.rom
 
 In NetBeans (or any other IDE with Maven support) simply open the folder
 containing `pom.xml` as a project; *Run Project* starts `org.jemu.micro.uc2000.ui.UC2000Viewer`; the
-generic debugger GUI (opens a Z80 with 64 KB RAM) is `org.jemu.micro.debug.DebuggerGUI`.
+generic debugger GUI (opens a Z80 with 64 KB RAM) is `org.jemu.micro.debug.DebuggerGUI`;
+`org.jemu.micro.i4004.Intel4004Debugger` opens it with an Intel 4004.
 
 Packages:
 
@@ -24,7 +25,7 @@ Packages:
 | `org.jemu.micro` | base interfaces and classes: `CPU`, `Debugger`, `Memory`, `IO`, exceptions |
 | `org.jemu.micro.debug` | generic debugger GUI for every `Debugger` |
 | `org.jemu.micro.z80` | Zilog Z80 |
-| `org.jemu.micro.i4004` | Intel 4004 |
+| `org.jemu.micro.i4004` | Intel 4004 with the MCS-4 chips around it (ROMs 4001, RAMs 4002), debugger |
 | `org.jemu.micro.uc2000` | Seiko UC-2000 emulation: CPU, memory, LCD controller, watch |
 | `org.jemu.micro.uc2000.tools` | UC-2000 assemblers, disassemblers, symbol files |
 | `org.jemu.micro.uc2000.ui` | UC-2000 viewer, debugger window, sound |

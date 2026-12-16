@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2021 peter.
+ * Copyright (C) 2021, 2026 peter.
  *
  * This library is free software; you can redistribute it and/or
  * modify it under the terms of the GNU Lesser General Public
@@ -18,682 +18,317 @@
  */
 package org.jemu.micro.i4004;
 
-import java.util.ArrayList;
-import java.util.List;
-
 import org.jemu.micro.CPU;
-import org.jemu.micro.IO;
-import org.jemu.micro.Memory;
-import org.jemu.micro.MemoryException;
 import org.jemu.micro.OpCodeException;
 
 /**
- * This class implements the behaviour of the Intel 4004 CPU.
- * 
+ * The Intel 4004 CPU (MCS-4 Assembly Language Programming Manual, 1973).
+ * <ul>
+ * <li>accumulator A and carry C, 16 index registers R0..R15 of 4 bits
+ *     (pairs P0..P7 = R0R1 .. R14R15, the even register is the high nibble)</li>
+ * <li>12-bit program counter (byte address in the 4096-byte ROM) and a
+ *     3-level address stack; a 4th call overwrites the oldest entry</li>
+ * <li>JCN, ISZ, FIN and JIN work in the "current page": the page of the
+ *     address after the instruction, so an instruction in the last
+ *     bytes of a page reaches into the next page</li>
+ * <li>RAM and I/O instructions use the address of the last SRC and the
+ *     command line chosen with DCL (see {@link MCS4})</li>
+ * </ul>
+ * {@link #runNextOpCode()} returns the clock periods: 8 for a one-byte,
+ * 16 for a two-byte instruction (one instruction cycle = 8 clocks,
+ * 10.8 us at 740 kHz).
+ *
  * @author peter
  */
 public class Intel4004 implements CPU {
-    Memory programMemory;
-    Memory dataMemory;
-    List<IO> IOBlocks;
-    
-    short regPC;
-    short stacks[];
-    byte regA;
-    byte[] regIndex;
-    boolean carry;
-    byte regDataRamBank;
-    short regRegisterControl;
-    
-    
+
+    public static final int CLOCKS_PER_CYCLE = 8;
+    public static final int CLOCK_HZ = 740_000;
+
+    protected final MCS4 system;
+
+    protected int pc;
+    protected final int[] stack = new int[3];
+    protected int sp;
+    protected int acc;
+    protected int carry;
+    protected final int[] reg = new int[16];
+    protected int src;              // address of the last SRC
+    protected int dcl;              // last DCL value 0..7
+    protected boolean testPin;      // level of the TEST input (JCN jumps on "TEST = 0")
+    protected long cycles;          // instruction cycles
+
     public Intel4004() {
-        this.regPC = 0;
-        this.stacks = new short[3];
-        this.regA = 0;
-        this.regIndex = new byte[16];
-        this.carry = false;
-        this.regDataRamBank = 0;
-        this.regRegisterControl = 0;
-    }
-    
-    public Intel4004(Memory programMemory, Memory dataMemory, IO IOBlock) {
-        this();
-        
-        this.programMemory = programMemory;
-        this.dataMemory = dataMemory;
-        this.IOBlocks = new ArrayList<>();
-        this.IOBlocks.add(IOBlock);
-    }
-    
-    public Intel4004(Memory programMemory, Memory dataMemory, List<IO> IOBlocks) {
-        this();
-        
-        this.programMemory = programMemory;
-        this.dataMemory = dataMemory;
-        this.IOBlocks = IOBlocks;
-    }
-    
-    /**
-     * Read a (4 bit) nibble from memory
-     * 
-     * @param address (long) the memory address
-     * @param fromProgramMemory (boolean) whether to read from program or data memory
-     * @return the memory content (byte)
-     * @throws MemoryException if the address is not in the memory range
-     */
-    protected byte readMemory4(long address, boolean fromProgramMemory) throws MemoryException {
-        Memory mem = fromProgramMemory ? this.programMemory : this.dataMemory;
-        
-        try {
-            int value = Byte.toUnsignedInt(mem.getByte(address>>1));
-            if((address & 0x1) == 0x1) {
-                return (byte)((value >> 4) & 0x0F);
-            }
-            else {
-                return (byte)(value & 0x0F);
-            }
-        }
-        catch (MemoryException ex) {
-            // Try next memory block
-        }
-        
-        throw new MemoryException("No memory at address " + Long.toHexString(address));
-    }
-    
-    /**
-     * Read an (8 bit) byte from memory
-     * 
-     * @param address (long) the memory address
-     * @param fromProgramMemory (boolean) whether to read from program or data memory
-     * @return the memory content (byte)
-     * @throws MemoryException if the address is not in the memory range
-     */
-    protected byte readMemory8(long address, boolean fromProgramMemory) throws MemoryException {
-        int highNibble = Byte.toUnsignedInt(readMemory4(address, fromProgramMemory));
-        int lowNibble = Byte.toUnsignedInt(readMemory4(address+1, fromProgramMemory));
-        
-        return (byte)((highNibble << 4) | lowNibble);
-    }
-    
-    /**
-     * Store a 4 bit nibble to memory
-     * 
-     * @param address (long) the memory address
-     * @param value (byte) the value to store
-     * @param toProgramMemory (boolean) whether to write to program or data memory
-     * @throws MemoryException if the address is not in the memory range
-     */
-    protected void writeMemory4(long address, byte value, boolean toProgramMemory) throws MemoryException {
-        Memory mem = toProgramMemory ? this.programMemory : this.dataMemory;
-        
-        mem.setContent(address, value);
-    }
-    
-    /**
-     * Push a value on the "stack"
-     * 
-     * @param value (short) the value to push
-     */
-    protected void push(short value) {
-        for(int i=this.stacks.length-1; i>0; i--) {
-            this.stacks[i] = this.stacks[i-1];
-        }
-        this.stacks[0] = value;
-    }
-    
-    /**
-     * Pop a value from the "stack"
-     * 
-     * @return the value from the stack (short)
-     */
-    protected short pop() {
-        short retVal = this.stacks[0];
-        
-        for(int i=0; i<this.stacks.length-1; i++) {
-            this.stacks[i] = this.stacks[i+1];
-        }
-        this.stacks[this.stacks.length-1] = 0;
-        
-        return retVal;
-    }
-    
-    /**
-     * Operation NOP - no operation
-     * 
-     * @param opCode
-     * @return 
-     */
-    protected int opNOP(int opCode) {
-        this.regPC += 2;
-        return 2;
-    }
-    
-    /**
-     * Operation JCN - Jump conditional
-     * 
-     * @param opCode
-     * @return 
-     * @throws MemoryException 
-     */
-    protected int opJCN(int opCode) throws MemoryException {
-        int opCode2 = Byte.toUnsignedInt(readMemory8(Short.toUnsignedLong(this.regPC)+2, true));
-        boolean condition = false;
-        
-        // TODO: Code the "test" signal later. In this implementation, it is assumed to always be true
-        if((opCode & 0x08) == 0x08) {
-            // negate everything
-            if((opCode & 0x04) == 0x04) {
-                // jump if accumulator is not zero
-                if(this.regA != 0) condition = true;
-            }
-            if((opCode & 0x02) == 0x02) {
-                // jump if carry is reset
-                if(!this.carry) condition = true;
-            }
-        }
-        else {
-            if((opCode & 0x04) == 0x04) {
-                // jump if accumulator is zero
-                if(this.regA == 0) condition = true;
-            }
-            if((opCode & 0x02) == 0x02) {
-                // jump if carry is set
-                if(this.carry) condition = true;
-            }
-        }
-        
-        if(condition) {
-            if((this.regPC & 0xFE) == 0xFE) this.regPC += (short)0x0100;
-            this.regPC = (short)((this.regPC & 0x0F00) | opCode2);
-            return 4;
-        }
-        this.regPC+=4;
-        return 4;
-    }
-    
-    /**
-     * Operation FIM - Fetch immediate from ROM or
-     *           SRC - Send Register Control
-     * 
-     * @param opCode
-     * @return
-     * @throws MemoryException 
-     */
-    protected int opFIMSRC(int opCode) throws MemoryException {
-        int regGroup = (opCode & 0x0E);
-        
-        switch (opCode & 0x01) {
-            case 0x00:  // FIM - Fetch immediate from ROM
-                int opCode2 = Byte.toUnsignedInt(readMemory8(Short.toUnsignedLong(this.regPC)+2, true));
-                this.regIndex[regGroup] = (byte)((opCode2 >> 4) & 0x0F);
-                this.regIndex[regGroup+1] = (byte)(opCode2 & 0x0F);
-                this.regPC+=4;
-                return 4;
-                
-            case 0x01:  // SRC - Send Register Control
-                this.regRegisterControl = (short)(((short)(this.regIndex[regGroup])<<4) | (short)(this.regIndex[regGroup+1]));
-                this.regPC+=2;
-                return 2;
-        }
-        
-        // Should never get here!
-        return 2;
-    }
-    
-    /**
-     * Operation FIN - Fetch indirect from ROM
-     * or JIN - Jump indirect
-     * 
-     * @param opCode
-     * @return
-     * @throws MemoryException 
-     */
-    protected int opFINJIN(int opCode) throws MemoryException {
-        int regGroup = (opCode & 0x0E);
-        int address = Byte.toUnsignedInt(this.regIndex[0]) | (Byte.toUnsignedInt(this.regIndex[1]) << 4) | (this.regPC & 0x0F00);
-        
-        switch (opCode & 0x01) {
-            case 0x00:  // FIN
-                // TODO: This is not correct yet! Find out what to do!
-                this.regIndex[regGroup] = this.readMemory4(address, true);
-                this.regIndex[regGroup+1] = this.readMemory4(address+1, true);
-                break;
-                
-            case 0x01:  // JIN
-                this.regPC = (short)((this.regPC & 0x0F00) | address);
-                return 2;
-                
-            default:
-                throw new AssertionError();
-        }
-        
-        this.regPC+=2;
-        return 2;
-    }
-    
-    /**
-     * Operation JUN - Jump unconditional
-     * 
-     * @param opCode
-     * @return 
-     * @throws MemoryException 
-     */
-    protected int opJUN(int opCode) throws MemoryException {
-        int opCode2 = Byte.toUnsignedInt(readMemory8(Short.toUnsignedLong(this.regPC)+2, true));
-        
-        opCode2 |= (opCode & 0x0F)<<8;
-        
-        this.regPC = (short)opCode2;
-        return 4;
-    }
-    
-    /**
-     * Operation JMS - Jump to subroutine
-     * 
-     * @param opCode
-     * @return 
-     * @throws MemoryException 
-     */
-    protected int opJMS(int opCode) throws MemoryException {
-        int opCode2 = Byte.toUnsignedInt(readMemory8(Short.toUnsignedLong(this.regPC)+2, true));
-        
-        opCode2 |= (opCode & 0x0F)<<8;
-        this.regPC+=4;
-        push(this.regPC);
-        
-        this.regPC = (short)opCode2;
-        
-        return 4;
-    }
-    
-    /**
-     * Operation INC - Increase register
-     * 
-     * @param opCode
-     * @return 
-     */
-    protected int opINC(int opCode) {
-        int reg = (opCode & 0x0F);
-        
-        this.regIndex[reg]++;
-        if((this.regIndex[reg] & 0x10) == 0x10) {
-            this.regIndex[reg] &= 0x0F;
-        }
-        
-        // Carry flag is not influenced by "INC"!
-        
-        this.regPC+=2;
-        return 2;
-    }
-    
-    /**
-     * Operation ISZ - Increment and skip if zero
-     * 
-     * @param opCode
-     * @return 
-     * @throws MemoryException 
-     */
-    protected int opISZ(int opCode) throws MemoryException {
-        int opCode2 = Byte.toUnsignedInt(readMemory8(Short.toUnsignedLong(this.regPC)+2, true));
-        int reg = (opCode & 0x0F);
-        
-        this.regIndex[reg]++;
-        if(this.regIndex[reg] == 0x10) {
-            this.regIndex[reg] = 0;
-            this.regPC+=2;
-            return 2;
-        }
-        
-        this.regPC = (short)((this.regPC & 0x0F00) | opCode2);
-        return 2;
-    }
-    
-    /**
-     * Operaton ADD - add register to accumulator
-     * 
-     * @param opCode
-     * @return 
-     */
-    protected int opADD(int opCode) {
-        int reg = (opCode & 0x0F);
-        
-        this.regA += this.regIndex[reg];
-        if(this.carry) regA++;
-        this.carry = ((this.regA & 0x10) == 0x10);
-        this.regA &= 0x0F;
-        
-        this.regPC+=2;
-        return 2;
+        this(new MCS4());
     }
 
-    /**
-     * Operaton SUB - subtract register from accumulator
-     * 
-     * @param opCode
-     * @return 
-     */
-    protected int opSUB(int opCode) {
-        int reg = (opCode & 0x0F);
-        
-        this.regA -= this.regIndex[reg];
-        if(!this.carry) regA--;
-        this.carry = ((this.regA & 0x10) == 0x10);
-        this.regA &= 0x0F;
-        
-        this.regPC+=2;
-        return 2;
+    public Intel4004(MCS4 system) {
+        this.system = system;
+        reset();
     }
 
-    /**
-     * Operaton LD - load register to accumulator
-     * 
-     * @param opCode
-     * @return 
-     */
-    protected int opLD(int opCode) {
-        int reg = (opCode & 0x0F);
-        
-        this.regA = this.regIndex[reg];
-
-        this.regPC+=2;
-        return 2;
+    public final void reset() {
+        this.pc = 0;
+        this.sp = 0;
+        java.util.Arrays.fill(this.stack, 0);
+        this.acc = 0;
+        this.carry = 0;
+        java.util.Arrays.fill(this.reg, 0);
+        this.src = 0;
+        this.dcl = 0;
+        this.testPin = true;
+        this.cycles = 0;
     }
 
-    /**
-     * Operaton XCH - exchange register with accumulator
-     * 
-     * @param opCode
-     * @return 
-     */
-    protected int opXCH(int opCode) {
-        int reg = (opCode & 0x0F);
-        
-        byte buffer = this.regA;
-        this.regA = this.regIndex[reg];
-        this.regIndex[reg] = buffer;
-        
-        this.regPC+=2;
-        return 2;
-    }
-    
-    /**
-     * Operation BBL - Branch back and load
-     * 
-     * @param opCode
-     * @return 
-     */
-    protected int opBBL(int opCode) {
-        this.regA = (byte)(opCode & 0x0F);
-        this.regPC = pop();
-        return 2;
-    }
-    
-    /**
-     * Operation LDM - Load Accumulator immediate
-     * 
-     * @param opCode
-     * @return 
-     */
-    protected int opLDM(int opCode) {
-        this.regA = (byte)(opCode & 0x0F);
-        this.regPC+=2;
-        return 2;
-    }
-    
-    /**
-     * Operations that reference IO or RAM
-     * 
-     * @param opCode
-     * @return
-     * @throws OpCodeException 
-     * @throws MemoryException 
-     */
-    protected int opIOandRAMInstructions(int opCode) throws OpCodeException, MemoryException {
-        int address;
-        
-        switch (opCode & 0x0F) {
-            case 0x00:  // WRM - Write Data RAM Character
-                address = (this.regDataRamBank << 8) | this.regRegisterControl;
-                this.writeMemory4(address, this.regA, false);
-                break;
-                
-            case 0x01:  // WMP - Write RAM Port
-                // TODO: Code this
-                break;
-                
-            case 0x02:  // WRR - Write ROM Port
-                // TODO: Code this
-                break;
-                
-            case 0x03:  // WPM - Write Program RAM 
-                // TODO: Code this
-                break;
-                
-            case 0x04:  // WR0 - Write Data RAM Status character
-                // TODO: Code this
-                break;
-                
-            case 0x05:  // WR1 - Write Data RAM Status character
-                // TODO: Code this
-                break;
-                
-            case 0x06:  // WR2 - Write Data RAM Status character
-                // TODO: Code this
-                break;
-                
-            case 0x07:  // WR3 - Write Data RAM Status character
-                // TODO: Code this
-                break;
-                
-            case 0x08:  // SBM - Subtract data RAM from memory with carry
-                address = (this.regDataRamBank << 8) | this.regRegisterControl;
-                this.regA = (byte)(this.regA + (this.readMemory4(address, false) ^ 0x0F));
-                if(!this.carry) regA++;
-                this.carry = (this.regA & 0x10) == 0x10;
-                this.regA &= 0x0F;
-                break;
-                
-            case 0x09:  // RDM
-                this.regA = this.readMemory4((this.regDataRamBank << 8) | this.regRegisterControl, false);
-                break;
-                
-            case 0x0A:  // RDR - Read ROM Port
-                // TODO: Code this
-                break;
-                
-            case 0x0B:  // ADM - Add Data RAM to Accumulator with carry
-                address = (this.regDataRamBank << 8) | this.regRegisterControl;
-                this.regA += this.readMemory4(address, false);
-                if(this.carry) regA++;
-                this.carry = (this.regA & 0x10) == 0x10;
-                this.regA &= 0x0F;
-                break;
-                
-            case 0x0C:  // RD0 - Read Data RAM Status Character
-                // TODO: Code this
-                break;
-                
-            case 0x0D:  // RD1 - Read Data RAM Status Character
-                // TODO: Code this
-                break;
-                
-            case 0x0E:  // RD2 - Read Data RAM Status Character
-                // TODO: Code this
-                break;
-                
-            case 0x0F:  // RD3 - Read Data RAM Status Character
-                // TODO: Code this
-                break;
-                
-            default:
-                throw new OpCodeException("Illegal opcode " + opCode);
-        }
-        
-        this.regPC += 2;
-        return 2;
-    }
-    
-    /**
-     * Operations on the accumulator - this is a combination of various 
-     * instructions indicated by the high nibble 0xF
-     * 
-     * @param opCode
-     * @return
-     * @throws OpCodeException 
-     */
-    protected int opAccumulator(int opCode) throws OpCodeException {
-        switch (opCode & 0x0F) {
-            case 0x00:  // CLB - Clear Both (clear Accumulator and carry)
-                this.regA = 0;
-                this.carry = false;
-                break;
-                
-            case 0x01:  // CLC - Clear Carry 
-                this.carry = false;
-                break;
-                
-            case 0x02:  // IAC - Increment accumulator
-                this.regA++;
-                this.carry = (this.regA & 0x10) == 0x10;
-                this.regA &= 0x0F;
-                break;
-                
-            case 0x03:  // CMC - Complement carry
-                this.carry = !this.carry;
-                break;
-                
-            case 0x04:  // CMA - Complement accumualtor
-                this.regA ^= 0x0F;
-                break;
-                
-            case 0x05:  // RAL - Rotate Accumulator left through carry
-                this.regA<<=1;
-                if(this.carry) this.regA |= 0x01;
-                this.carry = (this.regA & 0x10) == 0x10;
-                this.regA &= 0x0F;
-                break;
-                
-            case 0x06:  // RAR - Rotate Accumulator right through carry
-                if(this.carry) this.regA |= 0x10;
-                this.carry = (this.regA & 0x01) == 0x01;
-                this.regA >>= 1;
-                this.regA &= 0x0F;
-                break;
-                
-            case 0x07:  // TCC - Transmit carry and clear
-                this.regA = this.carry ? (byte)1 : (byte)0;
-                this.carry = false;
-                break;
-                
-            case 0x08:  // DAC - Decrement Accumulator
-                this.regA += 0x0F;
-                this.carry = (this.regA & 0x10) == 0x10;
-                this.regA &= 0x0F;
-                break;
-                
-            case 0x09:  // TCS - Transfer Carry Subtract
-                this.regA = this.carry ? (byte)0x0A : (byte)0x09;
-                this.carry = false;
-                break;
-                
-            case 0x0A:  // STC - Set carry
-                this.carry = true;
-                break;
-                
-            case 0x0B:  // DAA - Decimal Adjust Accumulator
-                if(this.carry || (this.regA > 0x09)) {
-                    this.regA += 0x06;
-                    this.carry = (this.regA & 0x10) == 0x10;
-                    this.regA &= 0x0F;
-                }
-                break;
-                
-            case 0x0C:  // KBP - Keyboard Process
-                switch (this.regA) {
-                    case 0x00:
-                    case 0x01:
-                    case 0x02:
-                        break;
-                        
-                    case 0x04:
-                        this.regA = 3;
-                        break;
-                        
-                    case 0x08:
-                        this.regA = 4;
-                        break;
-                        
-                    default:
-                        this.regA = 0x0F;
-                        break;
-                }
-                break;
-                
-            case 0x0D:  // DCL - Designate Command Line
-                this.regDataRamBank = (byte)(this.regA & 0x07);
-                break;
-                
-            default:
-                throw new OpCodeException("Invalid opcode " + opCode);
-        }
-        
-        this.regPC+=2;
-        return 2;
-    }
+    public MCS4 getSystem() { return this.system; }
+
+    // ------------------------------------------------------------------
+    // Execution
+    // ------------------------------------------------------------------
 
     @Override
-    public int runNextOpCode() throws MemoryException, OpCodeException {
-        int opCode = Byte.toUnsignedInt(readMemory8(Short.toUnsignedLong(this.regPC), true));
-        
-        switch (opCode & 0xF0) {
-            case 0x00:
-                return opNOP(opCode);
-                
-            case 0x10:
-                return opJCN(opCode);
-                
-            case 0x20:
-                return opFIMSRC(opCode);
-                
-            case 0x30:
-                return opFINJIN(opCode);
-                
-            case 0x40:
-                return opJUN(opCode);
-                
-            case 0x50:
-                return opJMS(opCode);
-                
-            case 0x60:
-                return opINC(opCode);
-                
-            case 0x70:
-                return opISZ(opCode);
-                
-            case 0x80:
-                return opADD(opCode);
-                
-            case 0x90:
-                return opSUB(opCode);
-                
-            case 0xA0:
-                return opLD(opCode);
-                
-            case 0xB0:
-                return opXCH(opCode);
-                
-            case 0xC0:
-                return opBBL(opCode);
-                
-            case 0xD0:
-                return opLDM(opCode);
-                
-            case 0xF0:
-                return opAccumulator(opCode);
-                
+    public int runNextOpCode() throws OpCodeException {
+        int op = this.system.readRom(this.pc);
+        int lo = op & 0xF;
+        switch (op >> 4) {
+            case 0x0:                                   // NOP
+                if (op != 0x00) {
+                    throw new OpCodeException(String.format("Illegal opcode %02X at %03X", op, this.pc));
+                }
+                return one();
+
+            case 0x1: {                                 // JCN c, a
+                int target = page(this.pc + 2) | this.system.readRom(this.pc + 1);
+                boolean jump = ((lo & 4) != 0 && this.acc == 0)
+                        || ((lo & 2) != 0 && this.carry == 1)
+                        || ((lo & 1) != 0 && !this.testPin);
+                if ((lo & 8) != 0) {
+                    jump = !jump;
+                }
+                return two(jump ? target : -1);
+            }
+
+            case 0x2:
+                if ((lo & 1) == 0) {                    // FIM Pp, d
+                    int data = this.system.readRom(this.pc + 1);
+                    this.reg[lo] = data >> 4;
+                    this.reg[lo + 1] = data & 0xF;
+                    return two(-1);
+                }
+                this.src = pair(lo & 0xE);              // SRC Pp
+                return one();
+
+            case 0x3:
+                if ((lo & 1) == 0) {                    // FIN Pp: ROM byte at P0 in the current page
+                    int data = this.system.readRom(page(this.pc + 1) | pair(0));
+                    this.reg[lo] = data >> 4;
+                    this.reg[lo + 1] = data & 0xF;
+                    this.cycles++;                      // FIN takes two cycles
+                    this.pc = (this.pc + 1) & 0xFFF;
+                    return 2 * CLOCKS_PER_CYCLE;
+                }
+                this.cycles++;                          // JIN Pp
+                this.pc = page(this.pc + 1) | pair(lo & 0xE);
+                return CLOCKS_PER_CYCLE;
+
+            case 0x4:                                   // JUN a
+                return two(lo << 8 | this.system.readRom(this.pc + 1));
+
+            case 0x5:                                   // JMS a
+                push((this.pc + 2) & 0xFFF);
+                return two(lo << 8 | this.system.readRom(this.pc + 1));
+
+            case 0x6:                                   // INC Rr
+                this.reg[lo] = (this.reg[lo] + 1) & 0xF;
+                return one();
+
+            case 0x7: {                                 // ISZ Rr, a
+                int target = page(this.pc + 2) | this.system.readRom(this.pc + 1);
+                this.reg[lo] = (this.reg[lo] + 1) & 0xF;
+                return two(this.reg[lo] != 0 ? target : -1);
+            }
+
+            case 0x8:                                   // ADD Rr
+                add(this.reg[lo], this.carry);
+                return one();
+
+            case 0x9:                                   // SUB Rr: A + ~R + ~C, C = no borrow
+                add(this.reg[lo] ^ 0xF, this.carry ^ 1);
+                return one();
+
+            case 0xA:                                   // LD Rr
+                this.acc = this.reg[lo];
+                return one();
+
+            case 0xB: {                                 // XCH Rr
+                int t = this.acc;
+                this.acc = this.reg[lo];
+                this.reg[lo] = t;
+                return one();
+            }
+
+            case 0xC:                                   // BBL d
+                this.acc = lo;
+                this.cycles++;
+                this.pc = pop();
+                return CLOCKS_PER_CYCLE;
+
+            case 0xD:                                   // LDM d
+                this.acc = lo;
+                return one();
+
+            case 0xE:
+                ioAndRam(lo);
+                return one();
+
             default:
-                throw new OpCodeException("Illegal OpCode " + opCode);
+                accumulator(op);
+                return one();
         }
     }
-    
+
+    private void ioAndRam(int lo) {
+        int cm = cmMask();
+        switch (lo) {
+            case 0x0: this.system.writeRam(cm, this.src, this.acc); break;                // WRM
+            case 0x1: this.system.writeRamPort(cm, this.src >> 6, this.acc); break;       // WMP
+            case 0x2: this.system.writeRomPort(this.src >> 4, this.acc); break;           // WRR
+            case 0x3: break;                                                              // WPM (program RAM 4008/4009: not emulated)
+            case 0x4: case 0x5: case 0x6: case 0x7:                                       // WR0..WR3
+                this.system.writeStatus(cm, this.src, lo - 4, this.acc);
+                break;
+            case 0x8:                                                                     // SBM
+                add(this.system.readRam(cm, this.src) ^ 0xF, this.carry ^ 1);
+                break;
+            case 0x9: this.acc = this.system.readRam(cm, this.src); break;                // RDM
+            case 0xA: this.acc = this.system.readRomPort(this.src >> 4); break;           // RDR
+            case 0xB: add(this.system.readRam(cm, this.src), this.carry); break;          // ADM
+            default:                                                                      // RD0..RD3
+                this.acc = this.system.readStatus(cm, this.src, lo - 0xC);
+                break;
+        }
+    }
+
+    private void accumulator(int op) throws OpCodeException {
+        switch (op & 0xF) {
+            case 0x0: this.acc = 0; this.carry = 0; break;                        // CLB
+            case 0x1: this.carry = 0; break;                                      // CLC
+            case 0x2: add(1, 0); break;                                           // IAC
+            case 0x3: this.carry ^= 1; break;                                     // CMC
+            case 0x4: this.acc ^= 0xF; break;                                     // CMA
+            case 0x5: {                                                           // RAL
+                int v = this.acc << 1 | this.carry;
+                this.carry = v >> 4;
+                this.acc = v & 0xF;
+                break;
+            }
+            case 0x6: {                                                           // RAR
+                int c = this.acc & 1;
+                this.acc = this.acc >> 1 | this.carry << 3;
+                this.carry = c;
+                break;
+            }
+            case 0x7: this.acc = this.carry; this.carry = 0; break;              // TCC
+            case 0x8: add(0xF, 0); break;                                         // DAC: C = no borrow
+            case 0x9: this.acc = this.carry == 1 ? 10 : 9; this.carry = 0; break; // TCS
+            case 0xA: this.carry = 1; break;                                      // STC
+            case 0xB:                                                             // DAA
+                if (this.carry == 1 || this.acc > 9) {
+                    int v = this.acc + 6;
+                    if (v > 0xF) {
+                        this.carry = 1;                                           // else C stays
+                    }
+                    this.acc = v & 0xF;
+                }
+                break;
+            case 0xC:                                                             // KBP
+                switch (this.acc) {
+                    case 0: case 1: case 2: break;
+                    case 4: this.acc = 3; break;
+                    case 8: this.acc = 4; break;
+                    default: this.acc = 0xF; break;
+                }
+                break;
+            case 0xD: this.dcl = this.acc & 7; break;                             // DCL
+            default:
+                throw new OpCodeException(String.format("Illegal opcode %02X at %03X", op, this.pc));
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Helpers
+    // ------------------------------------------------------------------
+
+    private void add(int value, int carryIn) {
+        int v = this.acc + value + carryIn;
+        this.carry = v >> 4;
+        this.acc = v & 0xF;
+    }
+
+    private int pair(int even) {
+        return this.reg[even] << 4 | this.reg[even + 1];
+    }
+
+    private static int page(int address) {
+        return address & 0xF00;
+    }
+
+    private int one() {
+        this.cycles++;
+        this.pc = (this.pc + 1) & 0xFFF;
+        return CLOCKS_PER_CYCLE;
+    }
+
+    /** Two-byte instruction: continue after it, or jump to target (if >= 0). */
+    private int two(int target) {
+        this.cycles += 2;
+        this.pc = target >= 0 ? target & 0xFFF : (this.pc + 2) & 0xFFF;
+        return 2 * CLOCKS_PER_CYCLE;
+    }
+
+    private void push(int address) {
+        this.stack[this.sp] = address;
+        this.sp = (this.sp + 1) % this.stack.length;
+    }
+
+    private int pop() {
+        this.sp = (this.sp + this.stack.length - 1) % this.stack.length;
+        return this.stack[this.sp];
+    }
+
+    /** The CM-RAM lines chosen with DCL: 0 = line 0, otherwise bit 0..2 = line 1..3. */
+    protected int cmMask() {
+        return this.dcl == 0 ? 1 : this.dcl << 1;
+    }
+
+    // ------------------------------------------------------------------
+    // State (tests, debugger, peripherals)
+    // ------------------------------------------------------------------
+
+    public int getPC() { return this.pc; }
+    public void setPC(int pc) { this.pc = pc & 0xFFF; }
+    public int getAcc() { return this.acc; }
+    public void setAcc(int value) { this.acc = value & 0xF; }
+    public int getCarry() { return this.carry; }
+    public void setCarry(int value) { this.carry = value & 1; }
+    public int getReg(int r) { return this.reg[r]; }
+    public void setReg(int r, int value) { this.reg[r] = value & 0xF; }
+    public int getPair(int p) { return pair(p * 2); }
+    public void setPair(int p, int value) { this.reg[p * 2] = (value >> 4) & 0xF; this.reg[p * 2 + 1] = value & 0xF; }
+    public int getSRC() { return this.src; }
+    public void setSRC(int value) { this.src = value & 0xFF; }
+    public int getDCL() { return this.dcl; }
+    public void setDCL(int value) { this.dcl = value & 7; }
+    public boolean getTestPin() { return this.testPin; }
+    public void setTestPin(boolean high) { this.testPin = high; }
+    public long getCycles() { return this.cycles; }
+
+    /** Stack entry: level 0 = the most recent return address. */
+    public int getStack(int level) {
+        return this.stack[(this.sp + this.stack.length - 1 - level) % this.stack.length];
+    }
+
+    public void setStack(int level, int address) {
+        this.stack[(this.sp + this.stack.length - 1 - level) % this.stack.length] = address & 0xFFF;
+    }
 }
