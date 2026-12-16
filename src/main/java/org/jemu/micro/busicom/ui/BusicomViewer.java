@@ -77,6 +77,8 @@ import org.jemu.micro.busicom.Busicom141PF.Rounding;
 public class BusicomViewer {
 
     private static final int FPS = 50;
+    private static final String KEY_HELP =
+            "Keys: 0-9 . + - * / = Enter, Backspace CE, Esc C, D \u25C7, S sign, X EX, Q \u221A, M M+, N M-, R RM, K CM, F feed";
 
     private static final Color CASE = new Color(196, 190, 176);
     private static final Color CASE_DARK = new Color(120, 116, 106);
@@ -105,6 +107,7 @@ public class BusicomViewer {
     private final Map<Rectangle, Rounding> roundRects = new HashMap<>();
     private Rectangle feedRect;
     private Key mouseKey;
+    private BusicomDebuggerWindow debugger;
 
     public BusicomViewer(Busicom141PF calc) {
         this.calc = calc;
@@ -127,6 +130,9 @@ public class BusicomViewer {
             @Override
             public void windowClosed(WindowEvent e) {
                 BusicomViewer.this.timer.stop();
+                if (BusicomViewer.this.debugger != null) {
+                    BusicomViewer.this.debugger.dispose();
+                }
                 KeyboardFocusManager.getCurrentKeyboardFocusManager().removeKeyEventDispatcher(BusicomViewer.this.keys);
             }
         });
@@ -135,7 +141,7 @@ public class BusicomViewer {
         this.frame.add(this.panel, BorderLayout.CENTER);
         this.status.setBorder(BorderFactory.createEmptyBorder(3, 8, 4, 8));
         this.status.setForeground(Color.WHITE);
-        this.status.setText("Keys: 0-9 . + - * / = Enter, Backspace CE, Esc C, D ◇, S sign, X EX, Q √, M M+, N M-, R RM, K CM, F feed");
+        this.status.setText(KEY_HELP);
         this.status.setFont(this.status.getFont().deriveFont(11f));
         this.frame.add(this.status, BorderLayout.SOUTH);
         KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher(this.keys);
@@ -160,6 +166,22 @@ public class BusicomViewer {
             this.panel.repaint();
         });
         paper.add(tear);
+        JMenu debug = new JMenu("Debug");
+        JMenuItem debuggerItem = new JMenuItem("Debugger...");
+        debuggerItem.setAccelerator(javax.swing.KeyStroke.getKeyStroke(KeyEvent.VK_D,
+                Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx()));
+        debuggerItem.addActionListener(e -> showDebugger());
+        debug.add(debuggerItem);
+        JMenuItem pause = new JMenuItem("Pause / continue");
+        pause.addActionListener(e -> {
+            if (this.calc.isPaused()) {
+                this.calc.resume();
+            }
+            else {
+                this.calc.pause();
+            }
+        });
+        debug.add(pause);
         JMenu help = new JMenu("Help");
         JMenuItem about = new JMenuItem("About the Busicom 141-PF");
         about.addActionListener(e -> JOptionPane.showMessageDialog(this.frame,
@@ -174,6 +196,7 @@ public class BusicomViewer {
         help.add(about);
         JMenuBar bar = new JMenuBar();
         bar.add(paper);
+        bar.add(debug);
         bar.add(help);
         return bar;
     }
@@ -183,10 +206,26 @@ public class BusicomViewer {
         long now = System.nanoTime();
         double elapsed = Math.min((now - this.lastNanos) / 1e9, 0.25);
         this.lastNanos = now;
-        this.targetCycles = Math.max(this.targetCycles, this.calc.getCycles())
-                + elapsed * Busicom141PF.CYCLES_PER_SECOND;
-        this.calc.runCycles((long)this.targetCycles - this.calc.getCycles());
+        if (this.calc.isPaused()) {
+            this.targetCycles = this.calc.getCycles();          // no catching up after a pause
+        }
+        else {
+            this.targetCycles = Math.max(this.targetCycles, this.calc.getCycles())
+                    + elapsed * Busicom141PF.CYCLES_PER_SECOND;
+            this.calc.runCycles((long)this.targetCycles - this.calc.getCycles());
+        }
+        this.status.setText(this.calc.isPaused()
+                ? String.format("PAUSED at 0x%03X (Debug menu / debugger window: F5 continues)", this.calc.getCpu().getPC())
+                : KEY_HELP);
         this.panel.repaint();
+    }
+
+    private void showDebugger() {
+        if (this.debugger == null) {
+            this.debugger = new BusicomDebuggerWindow(this.calc);
+        }
+        this.debugger.setVisible(true);
+        this.debugger.toFront();
     }
 
     // ------------------------------------------------------------------
@@ -434,6 +473,9 @@ public class BusicomViewer {
         public boolean dispatchKeyEvent(KeyEvent e) {
             if (!BusicomViewer.this.frame.isFocused()) {
                 return false;
+            }
+            if (e.getID() == KeyEvent.KEY_PRESSED && (e.isControlDown() || e.isMetaDown() || e.isAltDown())) {
+                return false;           // menu shortcuts (Ctrl/Cmd+D)
             }
             if (e.getID() == KeyEvent.KEY_PRESSED) {
                 if (e.getKeyCode() == KeyEvent.VK_F) {

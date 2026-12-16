@@ -158,4 +158,8 @@ public class MCS4 {
     public int getStatus(int cmLine, int chip, int register, int index) {
         return this.status[cmLine][chip][register][index];
     }
+
+    public void setStatus(int cmLine, int chip, int register, int index, int value) {
+        this.status[cmLine][chip][register][index] = value & 0xF;
+    }
 }

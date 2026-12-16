@@ -1,0 +1,40 @@
+; Names for the Busicom 141-PF program in the JEmu debugger.
+; Written for JEmu (LGPL); the addresses and what happens there were taken
+; from the program itself, with the help of the 4004.com analysis.
+;
+; Format:  ADDRESS[-END]  [DATA]  NAME  ; note
+;          DATA marks bytes that are not executed by the 4004 (tables,
+;          pseudo code); NAME "-" = note only.
+
+0x000  MAIN_LOOP       ; wait for the end of a drum row, scan the keyboard, take a key from the buffer
+0x00F  LAMPS           ; lamps memory, overflow, minus -> RAM1 port
+0x01E  FEED_BUTTON     ; paper feed button held? (ROM2 port bit 3)
+0x029  KEY_PRESSED     ; read the switches, look up function code, parameter and pseudo code address
+0x04B  INTERPRETER     ; pseudo code interpreter (keyboard scan once per drum row)
+0x061  -               ; keyboard: nothing pressed in this column
+0x064  SHIFT_KEY_1     ; clock a 1 into the keyboard column shifter
+0x065  SHIFT_OUT       ; ACC to the ROM0 port, then 0 (one clock pulse of a 4003)
+0x06A  DRUM_SYNC       ; R12 = row under the hammers (counted, reset at the index signal)
+0x077  -               ; keyboard: two keys at the same time -> clear the buffer
+0x081-0x0A0  DATA KEY_CODES   ; per scan code 81..A0: function code (low nibble), parameter (high nibble)
+0x0A1-0x0AF  DATA FUNCTIONS   ; per function code 1..F: address of its pseudo code in page 3
+0x0B0  KEYBOARD        ; scan 8 columns, a new key goes into the keyboard buffer (RAM0 register 0)
+0x0B2  KEYBOARD_SCAN   ; (entry without drum synchronisation)
+0x0FD  -               ; wait for the next drum row
+0x100  DISPATCH        ; JIN to the routine of the pseudo instruction (page 1)
+0x1F9  PRINT           ; print WR; the entries 1F9..1FF choose the symbol columns
+0x22C  PRINT_START     ; ribbon colour from the sign of WR
+0x23F  PRINT_ROW       ; per drum row: fill the hammer shifter, wait for the row, fire
+0x246  PAPER_ADVANCE   ; advance the paper (RAM0 port bit 3)
+0x253  PRINT_FILL      ; digits of WR into the hammer shifter
+0x26E  PRINT_FIRE      ; wait for the row, fire the hammers (RAM0 port bit 1)
+0x28A  HAMMER_IF_ROW   ; shift 1 into the hammer shifter if ACC = R12, else 0
+0x28F  HAMMER_SHIFT    ; shift the carry into the hammer shifter
+0x294  DIGIT_ENTRY     ; digit, 00, 000, point or sign key
+0x300  FETCH           ; fetch the next pseudo instruction (FIN)
+0x305-0x3FF  DATA PSEUDO_CODE ; the calculator itself, in pseudo code
+0x400  SQRT_INTERPRETER ; square root (the optional fifth ROM)
+0x419-0x427  DATA -    ; unused
+0x428-0x446  DATA SQRT_CODE   ; square root in pseudo code
+0x447-0x450  DATA -    ; unused, jump of the square root pseudo code
+0x4AB-0x4FF  DATA -    ; unused

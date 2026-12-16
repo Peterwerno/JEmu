@@ -24,7 +24,10 @@ import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
+import java.util.SortedSet;
+import java.util.TreeSet;
 import java.util.function.Consumer;
+import java.util.function.IntConsumer;
 
 import org.jemu.micro.OpCodeException;
 import org.jemu.micro.i4004.Intel4004;
@@ -178,6 +181,13 @@ public class Busicom141PF {
     private final List<PrintedLine> paper = new ArrayList<>();
     private Consumer<PrintedLine> printListener = line -> { };
 
+    // debugging
+    private final SortedSet<Integer> breakpoints = new TreeSet<>();
+    private int tempBreakpoint = -1;
+    private boolean paused;
+    private boolean skipBreakpoint;
+    private IntConsumer breakListener = pc -> { };
+
     public Busicom141PF() throws IOException {
         this(loadRom());
     }
@@ -202,15 +212,33 @@ public class Busicom141PF {
     // Running
     // ------------------------------------------------------------------
 
+    /** Runs for the given instruction cycles, or until a breakpoint pauses the calculator. */
     public void runCycles(long cycles) {
         long end = this.cpu.getCycles() + cycles;
-        try {
-            while (this.cpu.getCycles() < end) {
-                updateDrum();
-                this.cpu.runNextOpCode();
+        boolean check = !this.breakpoints.isEmpty() || this.tempBreakpoint >= 0;
+        while (!this.paused && this.cpu.getCycles() < end) {
+            if (check && !this.skipBreakpoint) {
+                int pc = this.cpu.getPC();
+                if (pc == this.tempBreakpoint || this.breakpoints.contains(pc)) {
+                    this.tempBreakpoint = -1;
+                    this.paused = true;
+                    this.breakListener.accept(pc);
+                    return;
+                }
             }
+            this.skipBreakpoint = false;
+            step();
+        }
+    }
+
+    /** One instruction (also while paused). */
+    public void step() {
+        updateDrum();
+        try {
+            this.cpu.runNextOpCode();
         }
         catch (OpCodeException ex) {
+            this.paused = true;
             throw new IllegalStateException(ex);
         }
     }
@@ -242,6 +270,69 @@ public class Busicom141PF {
         long phase = this.cpu.getCycles() % (DRUM_ROWS * SECTOR_CYCLES);
         return phase >= (DRUM_ROWS - 1) * SECTOR_CYCLES + SECTOR_ACTIVE_CYCLES;
     }
+
+    // ------------------------------------------------------------------
+    // Debugging
+    // ------------------------------------------------------------------
+
+    public void toggleBreakpoint(int address) {
+        Integer a = address & 0xFFF;
+        if (!this.breakpoints.remove(a)) {
+            this.breakpoints.add(a);
+        }
+    }
+
+    public boolean isBreakpoint(int address) { return this.breakpoints.contains(address & 0xFFF); }
+    public SortedSet<Integer> getBreakpoints() { return this.breakpoints; }
+    public void clearBreakpoints() { this.breakpoints.clear(); }
+
+    /** Called (with the PC) when a breakpoint pauses the calculator. */
+    public void setBreakListener(IntConsumer listener) {
+        this.breakListener = listener == null ? pc -> { } : listener;
+    }
+
+    public boolean isPaused() { return this.paused; }
+
+    public void pause() {
+        this.paused = true;
+        this.tempBreakpoint = -1;
+    }
+
+    /** Continues; a breakpoint at the current PC does not stop at once. */
+    public void resume() {
+        this.paused = false;
+        this.skipBreakpoint = true;
+    }
+
+    /** Runs until the PC reaches the address (then pauses). */
+    public void runTo(int address) {
+        this.tempBreakpoint = address & 0xFFF;
+        resume();
+    }
+
+    /** A JMS runs until it returns (true), other instructions are single-stepped (false). */
+    public boolean stepOver() {
+        int pc = this.cpu.getPC();
+        if ((this.mcs4.readRom(pc) & 0xF0) == 0x50) {
+            runTo(pc + 2);
+            return true;
+        }
+        step();
+        return false;
+    }
+
+    /** Runs until the most recent return address on the stack is reached. */
+    public void stepOut() {
+        runTo(this.cpu.getStack(0));
+    }
+
+    /** State of the peripherals (for the debugger). */
+    public int getKeyShifter() { return this.keyShifter; }
+    public int getHammerShifter() { return this.hammerShifter; }
+    public int getPrinterControl() { return this.ram0; }
+    public int getLamps() { return this.lamps; }
+    public int getDrumRow() { return drumRow(); }
+    public boolean isDrumIndex() { return drumIndex(); }
 
     // ------------------------------------------------------------------
     // Keyboard and switches

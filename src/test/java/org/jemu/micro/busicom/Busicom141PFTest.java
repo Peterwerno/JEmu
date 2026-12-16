@@ -158,4 +158,36 @@ public class Busicom141PFTest {
         }
         assertEquals(26, changes, "sector signal edges per drum turn");
     }
+
+    @Test
+    void breakpointsAndStepping() {
+        this.calc.toggleBreakpoint(0x294);              // digit entry
+        this.calc.pressKey(Busicom141PF.Key.D7);
+        this.calc.runSeconds(0.5);
+        assertTrue(this.calc.isPaused(), "the breakpoint stops the calculator");
+        assertEquals(0x294, this.calc.getCpu().getPC());
+        long cycles = this.calc.getCycles();
+        this.calc.runSeconds(1);
+        assertEquals(cycles, this.calc.getCycles(), "nothing runs while paused");
+        this.calc.step();
+        assertEquals(0x295, this.calc.getCpu().getPC());
+        this.calc.releaseKey(Busicom141PF.Key.D7);
+        this.calc.toggleBreakpoint(0x294);
+        this.calc.runTo(0x000);                         // back in the main loop
+        this.calc.runSeconds(1);
+        assertTrue(this.calc.isPaused());
+        assertEquals(0x000, this.calc.getCpu().getPC());
+        // step over a JMS (main loop: JMS $0B0 at 0x003)
+        this.calc.step();
+        while (this.calc.getCpu().getPC() != 0x003) {   // JCN TZ waits for the drum
+            this.calc.step();
+        }
+        assertTrue(this.calc.stepOver(), "JMS");
+        this.calc.runSeconds(0.2);
+        assertEquals(0x005, this.calc.getCpu().getPC());
+        this.calc.resume();
+        this.calc.runSeconds(2.5);
+        type("=");
+        assertEquals("7 =", printed().get(0), "the 7 went into WR");
+    }
 }

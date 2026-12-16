@@ -47,6 +47,12 @@ the TEST pin, red ink for negative numbers) and the three lamps. Start it with
 `JEmu busicom`. Keys: digits, `. + - * / =`/Enter, Backspace = CE, Esc = C,
 D = diamond (subtotal), S = sign, X = EX, Q = square root, M/N = M+/M-,
 R = RM, K = CM, F = paper feed; or click the keys and switches.
+*Debug → Debugger* (Ctrl/Cmd+D) opens a debugger like the UC-2000 one: disassembly
+with names and notes (`busicom-141pf.sym`, tables and pseudo code shown as data),
+breakpoints, run/pause (F5), step (F7), step over (F8), step out (Shift+F8),
+run to cursor (F4), editable registers, RAM (with the names of the number
+registers) and ROM (type an instruction to assemble it), and the state of the
+shifters, the drum and the printer.
 
 The program (`src/main/resources/busicom-141pf.bin`, 1280 bytes in five 4001
 ROMs) was recovered by Tim McNerney and Fred Huettig in collaboration with the
