@@ -36,8 +36,7 @@ public class JEmuTest {
             }
         }
         assertTrue(JEmu.find("uc2000").isAvailable());
-        assertTrue(JEmu.find("i4004").isAvailable());
-        assertTrue(JEmu.find("z80").isAvailable());
+        assertTrue(JEmu.find("cpm").isAvailable());
         assertTrue(JEmu.find("busicom").isAvailable());
     }
 

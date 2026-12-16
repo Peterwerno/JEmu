@@ -15,7 +15,7 @@ mvn exec:java               # start the Seiko UC-2000 emulator (needs UC2000.rom
 
 In NetBeans (or any other IDE with Maven support) simply open the folder
 containing `pom.xml` as a project; *Run Project* starts `org.jemu.JEmu`, a window to choose the
-emulator (Seiko UC-2000, Busicom 141-PF, Intel 4004 debugger, Z80 debugger). It
+emulator (Seiko UC-2000, Busicom 141-PF, CP/M machine). It
 remembers the last choice. An argument starts an emulator directly, e.g.
 `java -cp target/classes org.jemu.JEmu uc2000` (`--list` shows all); in NetBeans put the id into
 *Project Properties → Run → Arguments*.
@@ -27,7 +27,7 @@ Packages:
 | `org.jemu.micro` | base interfaces and classes: `CPU`, `Debugger`, `Memory`, `IO`, exceptions |
 | `org.jemu.micro.debug` | generic debugger GUI for every `Debugger` |
 | `org.jemu.micro.z80` | Zilog Z80 (complete, passes ZEXALL), debugger |
-| `org.jemu.micro.z80.cpm` | `CpmRunner`: runs CP/M console programs (.COM) |
+| `org.jemu.micro.z80.cpm` | CP/M machine: `CpmRunner` (runs .COM console programs), `ui.CpmViewer` (window with terminal) |
 | `org.jemu.micro.i4004` | Intel 4004 with the MCS-4 chips around it (ROMs 4001, RAMs 4002), debugger |
 | `org.jemu.micro.i4004.tools` | 4004 assembler `I4004Asm`, disassembler `I4004Disasm`, symbol files |
 | `org.jemu.micro.busicom` | Busicom 141-PF calculator (4004, shift registers 4003, keyboard, drum printer), viewer |
@@ -48,8 +48,12 @@ T-states per instruction, the R register, HALT, NMI and INT in modes 0, 1 and 2.
 A machine connects to the CPU through `Z80Bus` (memory, opcode fetch, 16-bit
 I/O ports); `Z80RamBus` is plain 64 KB RAM.
 
-`CpmRunner` (package `org.jemu.micro.z80.cpm`) loads a CP/M .COM program at
-0x0100 and emulates the console functions of the BDOS (1, 2, 6, 9, 11, 12):
+The **CP/M machine** (`JEmu cpm`, package `org.jemu.micro.z80.cpm`) is a Z80
+with 64 KB RAM and an 80x24 terminal (VT52/ADM-3A cursor control). It loads a
+CP/M .COM program at 0x0100 and emulates the console functions of the BDOS
+(1, 2, 6, 9, 10, 11, 12); disk files are not supported yet. *File → Open
+program* (F2 restarts), speed 4 MHz or full speed, F5 pauses. Without a
+window, `CpmRunner` prints to the console:
 
     java -cp target/classes org.jemu.micro.z80.cpm.CpmRunner zexall.com
 

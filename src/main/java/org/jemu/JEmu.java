@@ -49,7 +49,7 @@ import javax.swing.SwingUtilities;
 /**
  * Start of JEmu: a window to choose the emulator, or directly with an
  * argument ({@code java org.jemu.JEmu uc2000}, {@code busicom},
- * {@code i4004}, {@code z80}); further arguments go to the emulator.
+ * {@code cpm}); further arguments go to the emulator.
  * {@code --list} prints the emulators.
  * <p>
  * A new emulator is one more line in {@link #EMULATORS}; entries whose
@@ -83,12 +83,9 @@ public final class JEmu {
         new Emulator("busicom", "Busicom 141-PF",
                 "Printing calculator (1971) - the first microprocessor program, on an Intel 4004",
                 "org.jemu.micro.busicom.ui.BusicomViewer"),
-        new Emulator("i4004", "Intel 4004 debugger",
-                "Disassembler, one-line assembler and registers of the 4004 (empty ROM)",
-                "org.jemu.micro.i4004.Intel4004Debugger"),
-        new Emulator("z80", "Zilog Z80 debugger",
-                "Disassembler, one-line assembler and registers of the Z80 (64 KB RAM)",
-                "org.jemu.micro.debug.DebuggerGUI"));
+        new Emulator("cpm", "CP/M machine",
+                "Z80 with 64 KB RAM and a terminal - runs CP/M console programs such as ZEXALL",
+                "org.jemu.micro.z80.cpm.ui.CpmViewer"));
 
     private static final String PREF_LAST = "lastEmulator";
 
