@@ -15,7 +15,7 @@ mvn exec:java               # start the Seiko UC-2000 emulator (needs UC2000.rom
 
 In NetBeans (or any other IDE with Maven support) simply open the folder
 containing `pom.xml` as a project; *Run Project* starts `org.jemu.JEmu`, a window to choose the
-emulator (Seiko UC-2000, Intel 4004 debugger, Z80 debugger; the Busicom 141-PF follows). It
+emulator (Seiko UC-2000, Busicom 141-PF, Intel 4004 debugger, Z80 debugger). It
 remembers the last choice. An argument starts an emulator directly, e.g.
 `java -cp target/classes org.jemu.JEmu uc2000` (`--list` shows all); in NetBeans put the id into
 *Project Properties → Run → Arguments*.
@@ -28,12 +28,34 @@ Packages:
 | `org.jemu.micro.debug` | generic debugger GUI for every `Debugger` |
 | `org.jemu.micro.z80` | Zilog Z80 |
 | `org.jemu.micro.i4004` | Intel 4004 with the MCS-4 chips around it (ROMs 4001, RAMs 4002), debugger |
+| `org.jemu.micro.busicom` | Busicom 141-PF calculator (4004, shift registers 4003, keyboard, drum printer), viewer |
 | `org.jemu.micro.uc2000` | Seiko UC-2000 emulation: CPU, memory, LCD controller, watch |
 | `org.jemu.micro.uc2000.tools` | UC-2000 assemblers, disassemblers, symbol files |
 | `org.jemu.micro.uc2000.ui` | UC-2000 viewer, debugger window, sound |
 
 The original NetBeans 8 / Ant project files were removed in favour of the Maven build;
 they are still available in the Git history.
+
+## Busicom 141-PF
+
+The printing calculator the Intel 4004 was designed for (1971). `Busicom141PF`
+(package `org.jemu.micro.busicom`) runs the original program on the emulated
+4004 with the hardware around it: three 4003 shift registers for the keyboard
+columns and the 18 print hammers, the keyboard matrix with the digit point
+and rounding switches, the drum printer (13 rows of 28 ms, the sector signal on
+the TEST pin, red ink for negative numbers) and the three lamps. Start it with
+`JEmu busicom`. Keys: digits, `. + - * / =`/Enter, Backspace = CE, Esc = C,
+D = diamond (subtotal), S = sign, X = EX, Q = square root, M/N = M+/M-,
+R = RM, K = CM, F = paper feed; or click the keys and switches.
+
+The program (`src/main/resources/busicom-141pf.bin`, 1280 bytes in five 4001
+ROMs) was recovered by Tim McNerney and Fred Huettig in collaboration with the
+Computer History Museum (2005); disassembly and analysis by Barry Silverman,
+Brian Silverman, Tim McNerney and Lajos Kintli, see [4004.com](https://www.4004.com).
+In their words, "the original Busicom binary code is not a copyrighted work and
+may be freely distributed without restriction". The bytes were taken from their
+annotated listing (release 1.0.1); the listing itself (CC BY-NC-SA 2.5) is not
+part of JEmu.
 
 ## Seiko UC-2000 firmware
 
