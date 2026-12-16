@@ -32,6 +32,8 @@ import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.awt.event.WindowAdapter;
+import java.awt.event.WindowEvent;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
@@ -154,6 +156,9 @@ public class UC2000Viewer {
     private long lastNanos;
     private double targetMcycles;
     private String message = "";
+    private Timer ticker;
+    private final Keys keys = new Keys();
+    private Runnable onClose = () -> { };
 
     public UC2000Viewer(UC2000Watch watch) {
         this.watch = watch;
@@ -163,7 +168,14 @@ public class UC2000Viewer {
 
     private void show() {
         this.frame = new JFrame("JEmu - Seiko UC-2000");
-        this.frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+        // not EXIT_ON_CLOSE: started from the JEmu window, that one stays open
+        this.frame.setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
+        this.frame.addWindowListener(new WindowAdapter() {
+            @Override
+            public void windowClosed(WindowEvent e) {
+                close();
+            }
+        });
         this.frame.setJMenuBar(menu());
 
         this.status.setBorder(BorderFactory.createEmptyBorder(2, 8, 4, 8));
@@ -173,7 +185,7 @@ public class UC2000Viewer {
         this.frame.add(this.panel, BorderLayout.CENTER);
         this.frame.add(this.status, BorderLayout.SOUTH);
 
-        KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher(new Keys());
+        KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher(this.keys);
 
         this.frame.pack();
         this.frame.setLocationRelativeTo(null);
@@ -181,7 +193,24 @@ public class UC2000Viewer {
 
         this.lastNanos = System.nanoTime();
         this.targetMcycles = this.watch.getMachineCycles();
-        new Timer(1000 / FPS, e -> tick()).start();
+        this.ticker = new Timer(1000 / FPS, e -> tick());
+        this.ticker.start();
+    }
+
+    /**
+     * Stops the emulation when the window has been closed: timer, keyboard,
+     * debugger window and sound. Without running timers and windows the JVM
+     * ends by itself when the viewer was started directly.
+     */
+    private void close() {
+        if (this.ticker != null) {
+            this.ticker.stop();
+        }
+        KeyboardFocusManager.getCurrentKeyboardFocusManager().removeKeyEventDispatcher(this.keys);
+        if (this.debugger != null) {
+            this.debugger.dispose();
+        }
+        this.onClose.run();
     }
 
     private JMenuBar menu() {
@@ -582,13 +611,19 @@ public class UC2000Viewer {
     }
 
     public static void main(String[] args) throws Exception {
-        UC2000Watch watch = UC2000Watch.fromClasspath(new UC2000SoundBeeper());
+        UC2000SoundBeeper sound = new UC2000SoundBeeper();
+        UC2000Watch watch = UC2000Watch.fromClasspath(sound);
         if (watch == null) {
+            sound.close();
             JOptionPane.showMessageDialog(null,
                     "UC2000.rom not found.\nPlease copy it to src/main/resources (see README).",
                     "JEmu", JOptionPane.ERROR_MESSAGE);
             return;
         }
-        SwingUtilities.invokeLater(() -> new UC2000Viewer(watch).show());
+        SwingUtilities.invokeLater(() -> {
+            UC2000Viewer viewer = new UC2000Viewer(watch);
+            viewer.onClose = sound::close;
+            viewer.show();
+        });
     }
 }

@@ -54,6 +54,7 @@ public class UC2000SoundBeeper implements UC2000Beeper {
     private boolean tremolo = false;
     private long tremoloPos = 0;
     private double phase = 0;
+    private volatile boolean running = true;
 
     public UC2000SoundBeeper() {
         Thread thread = new Thread(this::play, "UC2000 sound");
@@ -85,13 +86,18 @@ public class UC2000SoundBeeper implements UC2000Beeper {
         }
     }
 
+    /** Ends the sound thread and releases the audio line. */
+    public void close() {
+        this.running = false;
+    }
+
     private void play() {
         AudioFormat format = new AudioFormat(SAMPLE_RATE, 16, 1, true, false);
         try (SourceDataLine line = AudioSystem.getSourceDataLine(format)) {
             line.open(format, CHUNK * 2 * 4);
             line.start();
             byte[] buffer = new byte[CHUNK * 2];
-            while (true) {
+            while (this.running) {
                 fill(buffer);
                 line.write(buffer, 0, buffer.length);
             }

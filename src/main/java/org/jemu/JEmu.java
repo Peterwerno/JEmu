@@ -54,6 +54,9 @@ import javax.swing.SwingUtilities;
  * <p>
  * A new emulator is one more line in {@link #EMULATORS}; entries whose
  * class does not exist (yet) are shown greyed out.
+ * <p>
+ * The window stays open while emulators run, so further emulators can be
+ * started from it; closing it ends JEmu together with all emulators.
  *
  * @author peter
  */
@@ -146,7 +149,7 @@ public final class JEmu {
     private static void showChooser() {
         Preferences prefs = Preferences.userNodeForPackage(JEmu.class);
         JFrame frame = new JFrame("JEmu");
-        frame.setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
+        frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);     // ends all emulators too
 
         JList<Emulator> list = new JList<>(EMULATORS.toArray(new Emulator[0]));
         list.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
@@ -161,12 +164,11 @@ public final class JEmu {
                 return;
             }
             prefs.put(PREF_LAST, chosen.id());
-            frame.dispose();
             try {
                 start(chosen, new String[0]);
             }
             catch (Exception ex) {
-                JOptionPane.showMessageDialog(null, chosen.title() + " could not be started:\n" + ex,
+                JOptionPane.showMessageDialog(frame, chosen.title() + " could not be started:\n" + ex,
                         "JEmu", JOptionPane.ERROR_MESSAGE);
             }
         };

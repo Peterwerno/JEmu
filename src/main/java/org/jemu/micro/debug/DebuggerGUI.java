@@ -20,6 +20,8 @@ package org.jemu.micro.debug;
 
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
+import java.awt.event.WindowAdapter;
+import java.awt.event.WindowEvent;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.logging.Level;
@@ -161,6 +163,12 @@ public class DebuggerGUI extends JFrame implements ActionListener, ListSelection
         add(runStepButton);
         
         timer = new javax.swing.Timer(1, this);
+        addWindowListener(new WindowAdapter() {
+            @Override
+            public void windowClosed(WindowEvent e) {
+                timer.stop();       // a running timer would keep the JVM (and the CPU) busy
+            }
+        });
         
         runContinuous = new JButton("Run every 1 sec");
         runContinuous.setBounds(120, 530, 100, 20);

@@ -116,6 +116,7 @@ public final class UC2000DebuggerWindow extends JFrame {
     private transient Map<Integer, String> labelAt = Map.of();
 
     private int lastPc = -1;
+    private final transient Timer refresher;
 
     public UC2000DebuggerWindow(UC2000Watch watch) {
         super("JEmu - UC-2000 Debugger");
@@ -145,12 +146,20 @@ public final class UC2000DebuggerWindow extends JFrame {
 
         setSize(1220, 900);
         setLocationByPlatform(true);
-        new Timer(200, e -> {
+        this.refresher = new Timer(200, e -> {
             if (isVisible()) {
                 refresh(false);
             }
-        }).start();
+        });
+        this.refresher.start();
         refresh(true);
+    }
+
+    /** Stops the refresh timer too (the viewer disposes this window when it is closed). */
+    @Override
+    public void dispose() {
+        this.refresher.stop();
+        super.dispose();
     }
 
     // ------------------------------------------------------------------
