@@ -61,7 +61,11 @@ class UC2000AsmTest {
     @Test
     void ownApplicationsAreTheSameAsWithAxasm() throws IOException {
         for (String app : new String[] {"invaders", "connect4", "mines", "ships", "mastermind", "lights"}) {
-            UC2000Asm.Result r = UC2000Asm.assemble(project().resolve("apps/" + app + "/" + app + ".asm"), null);
+            // the axasm references are older than the reset of the firmware's inactivity
+            // counter in the clock blocks (a6296b4): compare without these lines
+            String source = Files.readString(project().resolve("apps/" + app + "/" + app + ".asm"))
+                    .replaceAll("(?m)^\\s*ldi RC0, 0\\s*;firmware inactivity counter.*\\R", "");
+            UC2000Asm.Result r = UC2000Asm.assemble(source, app + ".asm", null, null);
             assertTrue(r.isOk(), app + ":\n" + errors(r));
             assertTrue(r.getWarnings().isEmpty(), app + ": " + r.getWarnings());
             byte[] reference;

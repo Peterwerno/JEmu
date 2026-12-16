@@ -774,7 +774,7 @@ class UC2000WatchTest {
 
     /** Character on the LCD (row 0..3, column 0..9). */
     private static int lcdChar(UC2000Watch watch, int row, int col) {
-        return ((UC2000LcdController)watch.getLcd()).getDDRAM(row * 10 + col);
+        return watch.getLcd().getDDRAM(row * 10 + col);
     }
 
     private static UC2000Watch frogStart(UC2000Watch watch) throws IOException {
@@ -1137,7 +1137,7 @@ class UC2000WatchTest {
     void snakeEatsAndHitsTheWall() throws IOException {
         UC2000Watch watch = watch();
         UC2000Cpu cpu = watch.getCpu();
-        UC2000LcdController lcd = (UC2000LcdController)watch.getLcd();
+        UC2000LcdController lcd = watch.getLcd();
         watch.runSeconds(2);
         watch.upload(resource("/snake.bin"), "snake");
         finishUpload(watch);
@@ -1333,7 +1333,7 @@ class UC2000WatchTest {
 
         /** The pegs (lifted disc, peg, discs, base, cursor) and the move counter in column 9. */
         void checkScreen() {
-            UC2000LcdController lcd = (UC2000LcdController) watch.getLcd();
+            UC2000LcdController lcd = watch.getLcd();
             for (int p = 0; p < 3; p++) {
                 int[] widths = new int[28];
                 if (held != 0 && cursor == p) {
@@ -1449,7 +1449,7 @@ class UC2000WatchTest {
         int frameStart = asm.getLabels().get("gameFrame");
         UC2000Watch watch = watch();
         UC2000Cpu cpu = watch.getCpu();
-        UC2000LcdController lcd = (UC2000LcdController) watch.getLcd();
+        UC2000LcdController lcd = watch.getLcd();
         watch.runSeconds(2);
         watch.upload(resource("/racer.bin"), "racer");
         finishUpload(watch);
@@ -1608,7 +1608,7 @@ class UC2000WatchTest {
         int loopTo = asm.getLabels().get("gameFrame");      // a frame begins
         UC2000Watch watch = watch();
         UC2000Cpu cpu = watch.getCpu();
-        UC2000LcdController lcd = (UC2000LcdController) watch.getLcd();
+        UC2000LcdController lcd = watch.getLcd();
         watch.runSeconds(2);
         watch.upload(resource("/flappy.bin"), "flappy");
         finishUpload(watch);
@@ -1986,7 +1986,7 @@ class UC2000WatchTest {
     /** True if the board on the LCD (points 1..24, without the bar) shows the stones in memory. */
     private static boolean bgBoardShown(UC2000Watch watch, int blink) {
         UC2000Cpu cpu = watch.getCpu();
-        UC2000LcdController lcd = (UC2000LcdController) watch.getLcd();
+        UC2000LcdController lcd = watch.getLcd();
         int cursor = cpu.getGR(3, 24) + 16 * cpu.getGR(3, 25);
         int[] stoneLines = {0, 3, 7, 10};
         for (int p = 1; p <= 24; p++) {
