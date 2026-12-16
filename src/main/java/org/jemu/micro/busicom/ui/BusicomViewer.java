@@ -61,6 +61,8 @@ import org.jemu.micro.busicom.Busicom141PF;
 import org.jemu.micro.busicom.Busicom141PF.Key;
 import org.jemu.micro.busicom.Busicom141PF.PrintedLine;
 import org.jemu.micro.busicom.Busicom141PF.Rounding;
+import org.jemu.micro.i4004.tools.I4004Asm;
+import org.jemu.micro.i4004.tools.I4004Symbols;
 
 /**
  * The Busicom 141-PF on the screen: paper tape at the top, below it the
@@ -108,6 +110,8 @@ public class BusicomViewer {
     private Rectangle feedRect;
     private Key mouseKey;
     private BusicomDebuggerWindow debugger;
+    private I4004Symbols symbols = I4004Symbols.busicom();
+    private java.io.File lastDirectory;
 
     public BusicomViewer(Busicom141PF calc) {
         this.calc = calc;
@@ -166,6 +170,26 @@ public class BusicomViewer {
             this.panel.repaint();
         });
         paper.add(tear);
+        JMenu program = new JMenu("Program");
+        JMenuItem load = new JMenuItem("Load program (.asm or .bin)...");
+        load.setAccelerator(javax.swing.KeyStroke.getKeyStroke(KeyEvent.VK_O,
+                Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx()));
+        load.addActionListener(e -> loadProgramFile());
+        program.add(load);
+        JMenuItem example = new JMenuItem("Example: Zahlenraten (guess a number 0-99)");
+        example.addActionListener(e -> loadExample("/i4004/zahlenraten.asm", "Zahlenraten"));
+        program.add(example);
+        program.addSeparator();
+        JMenuItem original = new JMenuItem("Busicom 141-PF (original program)");
+        original.addActionListener(e -> {
+            try {
+                load(Busicom141PF.loadRom(), I4004Symbols.busicom(), "Busicom 141-PF");
+            }
+            catch (IOException ex) {
+                JOptionPane.showMessageDialog(this.frame, ex.getMessage(), "JEmu", JOptionPane.ERROR_MESSAGE);
+            }
+        });
+        program.add(original);
         JMenu debug = new JMenu("Debug");
         JMenuItem debuggerItem = new JMenuItem("Debugger...");
         debuggerItem.setAccelerator(javax.swing.KeyStroke.getKeyStroke(KeyEvent.VK_D,
@@ -196,6 +220,7 @@ public class BusicomViewer {
         help.add(about);
         JMenuBar bar = new JMenuBar();
         bar.add(paper);
+        bar.add(program);
         bar.add(debug);
         bar.add(help);
         return bar;
@@ -220,9 +245,80 @@ public class BusicomViewer {
         this.panel.repaint();
     }
 
+    /** A 4004 source (assembled) or a ROM image from a file. */
+    private void loadProgramFile() {
+        javax.swing.JFileChooser chooser = new javax.swing.JFileChooser(this.lastDirectory);
+        chooser.setFileFilter(new javax.swing.filechooser.FileNameExtensionFilter(
+                "4004 programs (*.asm, *.bin)", "asm", "a04", "src", "bin"));
+        if (chooser.showOpenDialog(this.frame) != javax.swing.JFileChooser.APPROVE_OPTION) {
+            return;
+        }
+        java.io.File file = chooser.getSelectedFile();
+        this.lastDirectory = file.getParentFile();
+        try {
+            if (file.getName().toLowerCase(java.util.Locale.ROOT).endsWith(".bin")) {
+                byte[] image = java.nio.file.Files.readAllBytes(file.toPath());
+                if (image.length > 4096) {
+                    throw new IOException("more than 4096 bytes");
+                }
+                load(image, I4004Symbols.empty(), file.getName());
+            }
+            else {
+                assembleAndLoad(java.nio.file.Files.readString(file.toPath()), file.getName());
+            }
+        }
+        catch (IOException ex) {
+            JOptionPane.showMessageDialog(this.frame, file + ":\n" + ex.getMessage(), "JEmu", JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
+    private void loadExample(String resource, String name) {
+        try (java.io.InputStream in = BusicomViewer.class.getResourceAsStream(resource)) {
+            if (in == null) {
+                throw new IOException(resource + " not found");
+            }
+            assembleAndLoad(new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8), name);
+        }
+        catch (IOException ex) {
+            JOptionPane.showMessageDialog(this.frame, ex.getMessage(), "JEmu", JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
+    private void assembleAndLoad(String source, String name) {
+        I4004Asm.Result r = I4004Asm.assemble(source, name);
+        if (!r.isOk()) {
+            StringBuilder sb = new StringBuilder();
+            r.getErrors().stream().limit(20).forEach(m -> sb.append(m).append('\n'));
+            if (r.getErrors().size() > 20) {
+                sb.append("... ").append(r.getErrors().size() - 20).append(" more\n");
+            }
+            javax.swing.JTextArea text = new javax.swing.JTextArea(sb.toString(), 12, 70);
+            text.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 12));
+            text.setEditable(false);
+            JOptionPane.showMessageDialog(this.frame, new javax.swing.JScrollPane(text),
+                    "Assembler errors - " + name, JOptionPane.ERROR_MESSAGE);
+            return;
+        }
+        load(r.getImage(), r.toSymbols(), name);
+    }
+
+    /** New program: the calculator is switched off and on. */
+    private void load(byte[] image, I4004Symbols programSymbols, String name) {
+        this.calc.releaseAll();
+        this.calc.loadProgram(image);
+        this.targetCycles = this.calc.getCycles();
+        this.symbols = programSymbols;
+        if (this.debugger != null) {
+            this.debugger.setSymbols(programSymbols);
+        }
+        this.frame.setTitle("JEmu - Busicom 141-PF" + (name.equals("Busicom 141-PF") ? "" : " - " + name));
+        this.panel.repaint();
+    }
+
     private void showDebugger() {
         if (this.debugger == null) {
             this.debugger = new BusicomDebuggerWindow(this.calc);
+            this.debugger.setSymbols(this.symbols);
         }
         this.debugger.setVisible(true);
         this.debugger.toFront();

@@ -146,6 +146,20 @@ public class MCS4 {
         return Integer.numberOfTrailingZeros(cmMask | 0x10) & 3;
     }
 
+    /** Clears all RAM characters, status characters and ports (power on). */
+    public void clearRam() {
+        for (int l = 0; l < CM_LINES; l++) {
+            for (int c = 0; c < RAM_CHIPS; c++) {
+                for (int r = 0; r < RAM_REGISTERS; r++) {
+                    Arrays.fill(this.ram[l][c][r], 0);
+                    Arrays.fill(this.status[l][c][r], 0);
+                }
+                this.ramPorts[l][c] = 0;
+            }
+        }
+        Arrays.fill(this.romPorts, 0);
+    }
+
     /** Character of a RAM register (for tests, debugger and peripherals). */
     public int getRam(int cmLine, int chip, int register, int character) {
         return this.ram[cmLine][chip][register][character];

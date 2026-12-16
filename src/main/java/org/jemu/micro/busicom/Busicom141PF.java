@@ -198,6 +198,28 @@ public class Busicom141PF {
         updateDrum();
     }
 
+    /**
+     * Puts another program into the ROMs (at most 4096 bytes) and switches the
+     * calculator off and on: CPU, RAM, shifters and lamps are cleared, the
+     * paper stays. With {@link #loadRom()} it is the Busicom again.
+     */
+    public void loadProgram(byte[] rom) {
+        this.mcs4.loadRom(rom);
+        this.mcs4.clearRam();
+        this.cpu.reset();
+        this.rom0 = 0;
+        this.keyShifter = 0x3FF;
+        this.hammerShifter = 0;
+        this.ram0 = 0;
+        this.lamps = 0;
+        this.ribbonRed = false;
+        this.lineCells = new String[18];
+        this.lineRed = new boolean[18];
+        this.paused = false;
+        this.tempBreakpoint = -1;
+        updateDrum();
+    }
+
     /** The original program (resource busicom-141pf.bin). */
     public static byte[] loadRom() throws IOException {
         try (InputStream in = Busicom141PF.class.getResourceAsStream("/busicom-141pf.bin")) {

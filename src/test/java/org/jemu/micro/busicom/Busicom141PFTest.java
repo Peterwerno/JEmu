@@ -190,4 +190,46 @@ public class Busicom141PFTest {
         type("=");
         assertEquals("7 =", printed().get(0), "the 7 went into WR");
     }
+
+    /** The example program on the Busicom hardware: keyboard in, drum printer out. */
+    @Test
+    void zahlenratenPlaysOnTheBusicomHardware() throws Exception {
+        String source;
+        try (java.io.InputStream in = Busicom141PFTest.class.getResourceAsStream("/i4004/zahlenraten.asm")) {
+            source = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        }
+        org.jemu.micro.i4004.tools.I4004Asm.Result r =
+                org.jemu.micro.i4004.tools.I4004Asm.assemble(source, "zahlenraten.asm");
+        assertTrue(r.isOk(), r.getErrors().toString());
+        this.calc.loadProgram(r.getImage());
+        this.calc.runSeconds(0.7);
+        int low = 0;
+        int high = 99;
+        int tries = 0;
+        String answer = "";
+        while (!answer.equals("=") && tries < 8) {
+            int guess = (low + high) / 2;
+            int lines = this.calc.getPaper().size();
+            this.calc.type(guess + "=");
+            this.calc.runSeconds(1.2);
+            tries++;
+            PrintedLine line = this.calc.getPaper().get(lines);     // the answer (a hit prints a second line)
+            assertEquals(String.valueOf(guess), line.number());
+            answer = line.symbols();
+            switch (answer) {
+                case "+" -> low = guess + 1;
+                case "-" -> {
+                    high = guess - 1;
+                    assertTrue(line.isRed(), "too big is printed in red");
+                }
+                case "=" -> { }
+                default -> throw new AssertionError("unexpected line " + line);
+            }
+        }
+        assertEquals("=", answer, "found by binary search\n" + this.calc);
+        this.calc.runSeconds(0.6);
+        PrintedLine count = this.calc.lastLine();
+        assertEquals(String.valueOf(tries), count.number());
+        assertEquals("T", count.symbols());
+    }
 }

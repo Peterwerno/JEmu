@@ -28,6 +28,7 @@ Packages:
 | `org.jemu.micro.debug` | generic debugger GUI for every `Debugger` |
 | `org.jemu.micro.z80` | Zilog Z80 |
 | `org.jemu.micro.i4004` | Intel 4004 with the MCS-4 chips around it (ROMs 4001, RAMs 4002), debugger |
+| `org.jemu.micro.i4004.tools` | 4004 assembler `I4004Asm`, disassembler `I4004Disasm`, symbol files |
 | `org.jemu.micro.busicom` | Busicom 141-PF calculator (4004, shift registers 4003, keyboard, drum printer), viewer |
 | `org.jemu.micro.uc2000` | Seiko UC-2000 emulation: CPU, memory, LCD controller, watch |
 | `org.jemu.micro.uc2000.tools` | UC-2000 assemblers, disassemblers, symbol files |
@@ -62,6 +63,28 @@ In their words, "the original Busicom binary code is not a copyrighted work and
 may be freely distributed without restriction". The bytes were taken from their
 annotated listing (release 1.0.1); the listing itself (CC BY-NC-SA 2.5) is not
 part of JEmu.
+
+## Intel 4004 assembler
+
+`I4004Asm` (package `org.jemu.micro.i4004.tools`) assembles 4004 sources with
+Intel's mnemonics: labels, `EQU`/`=`, `ORG`, `DB` (numbers, 'c', "text"), `DS`,
+expressions (`$` = current address), registers `R0`-`R15`, pairs `P0`-`P7`
+(or `0P`-`7P`), JCN conditions `TZ C1 AZ TN C0 AN` or letters (`NZ`, `NC`, ...).
+JCN and ISZ can only jump within the current page; a target in another page
+is an error instead of a silent jump somewhere else.
+
+    java -cp target/classes org.jemu.micro.i4004.tools.I4004Asm [-o out.bin] [-l out.lst] source.asm
+    java -cp target/classes org.jemu.micro.i4004.tools.I4004Disasm [-s names.sym] [-o out.asm] image.bin
+
+`I4004Disasm` turns a ROM image into a source that assembles to the same bytes
+(the Busicom ROM with its names from `busicom-141pf.sym` is a test case).
+
+In the Busicom window, *Program → Load program* runs your own 4004 program
+(.asm is assembled, .bin loaded) on the calculator hardware: keyboard, drum
+printer, lamps. *Program → Example: Zahlenraten* is a guessing game written
+for it (`src/main/resources/i4004/zahlenraten.asm`): the calculator thinks of
+a number from 0 to 99, type a guess and `=`; it prints `+` (bigger), a red `-`
+(smaller) or `=` and the number of tries.
 
 ## Seiko UC-2000 firmware
 

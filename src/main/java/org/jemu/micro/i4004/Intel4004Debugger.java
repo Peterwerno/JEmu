@@ -40,19 +40,23 @@ import org.jemu.micro.debug.DebuggerGUI;
  * Assembler syntax (Intel mnemonics): registers {@code R0}..{@code R15},
  * pairs {@code P0}..{@code P7} (also Intel's {@code 0P}..{@code 7P}),
  * numbers decimal, {@code $hex}, {@code 0xhex} or {@code bbinary}.
- * {@code JCN} takes a condition name ({@code Z, NZ, C, NC, T, NT, ZC} ...:
- * Z = A is 0, C = carry set, T = TEST pin is 0, N = invert) or a number
- * 0..15. Jump targets of JCN and ISZ are addresses in the current page
+ * {@code JCN} takes a condition: TZ, C1, AZ, TN, C0, AN, letters ({@code Z, NZ,
+ * C, NC, T, NT, ZC} ...: Z = A is 0, C = carry set, T = TEST pin is 0, N =
+ * invert) or a number 0..15. Jump targets of JCN and ISZ are addresses in the current page
  * (0..255, or a full address whose low byte is used).
  *
  * @author peter
  */
 public class Intel4004Debugger extends Intel4004 implements Debugger {
 
-    /** JCN condition names by number (bit 3 invert, 2 A=0, 1 C=1, 0 TEST=0). */
+    /**
+     * JCN condition names by number (bit 3 invert, 2 A = 0, 1 C = 1, 0 TEST = 0):
+     * the six common ones as in the Busicom analysis (TZ, C1, AZ, TN, C0, AN),
+     * the others as letters (N invert, Z, C, T).
+     */
     public static final String[] CONDITION_NAMES = {
-        "0", "T", "C", "CT", "Z", "ZT", "ZC", "ZCT",
-        "N", "NT", "NC", "NCT", "NZ", "NZT", "NZC", "NZCT" };
+        "0", "TZ", "C1", "CT", "AZ", "ZT", "ZC", "ZCT",
+        "N", "TN", "C0", "NCT", "AN", "NZT", "NZC", "NZCT" };
 
     private static final String[] ACC_OPS = {
         "CLB", "CLC", "IAC", "CMC", "CMA", "RAL", "RAR", "TCC",
@@ -234,7 +238,7 @@ public class Intel4004Debugger extends Intel4004 implements Debugger {
         }
     }
 
-    static int number(String text, int max) throws SyntaxErrorException {
+    public static int number(String text, int max) throws SyntaxErrorException {
         int value;
         try {
             if (text.startsWith("$")) {
@@ -279,25 +283,26 @@ public class Intel4004Debugger extends Intel4004 implements Debugger {
         return number(text, 7);
     }
 
-    private static int condition(String text) throws SyntaxErrorException {
-        int i = indexOf(CONDITION_NAMES, text);
+    /**
+     * A JCN condition: a name of {@link #CONDITION_NAMES}, letters in any order
+     * (N invert, Z accumulator 0, C carry 1, T test 0; e.g. NZ, NC, ZC) or a number 0..15.
+     */
+    public static int condition(String text) throws SyntaxErrorException {
+        String t = text.toUpperCase(Locale.ROOT);
+        int i = indexOf(CONDITION_NAMES, t);
         if (i >= 0) {
             return i;
         }
-        switch (text) {                     // other spellings
-            case "TZ": return 4 | 1;
-            case "CZ": return 4 | 2;
-            case "NN": return 0;
-            default: break;
-        }
-        // letters in any order, e.g. "NCZ"
         int value = 0;
-        for (char ch : text.toCharArray()) {
+        for (char ch : t.toCharArray()) {
             int bit = ch == 'N' ? 8 : ch == 'Z' ? 4 : ch == 'C' ? 2 : ch == 'T' ? 1 : -1;
             if (bit < 0 || (value & bit) != 0) {
-                return number(text, 15);
+                return number(t, 15);
             }
             value |= bit;
+        }
+        if (t.isEmpty()) {
+            throw new SyntaxErrorException("condition expected");
         }
         return value;
     }

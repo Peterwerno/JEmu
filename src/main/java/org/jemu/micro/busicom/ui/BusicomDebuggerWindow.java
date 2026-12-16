@@ -30,11 +30,6 @@ import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
-import java.io.BufferedReader;
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.InputStreamReader;
-import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -68,6 +63,8 @@ import org.jemu.micro.busicom.Busicom141PF;
 import org.jemu.micro.i4004.Intel4004;
 import org.jemu.micro.i4004.Intel4004Debugger;
 import org.jemu.micro.i4004.MCS4;
+import org.jemu.micro.i4004.tools.I4004Disasm;
+import org.jemu.micro.i4004.tools.I4004Symbols;
 
 /**
  * Debugger for the Busicom 141-PF, built like the UC-2000 debugger:
@@ -120,6 +117,7 @@ public final class BusicomDebuggerWindow extends JFrame {
     private final boolean[] data = new boolean[ROWS];
     private final boolean[] start = new boolean[ROWS];
     private int lastPc = -1;
+    private transient I4004Symbols symbols = I4004Symbols.empty();
 
     public BusicomDebuggerWindow(Busicom141PF calc) {
         super("JEmu - Busicom 141-PF Debugger (Intel 4004)");
@@ -127,8 +125,7 @@ public final class BusicomDebuggerWindow extends JFrame {
         this.cpu = calc.getCpu();
         this.mcs4 = calc.getMcs4();
         setDefaultCloseOperation(JFrame.HIDE_ON_CLOSE);
-        loadSymbols();
-        sweep();
+        setSymbols(I4004Symbols.busicom());
 
         add(toolbar(), BorderLayout.NORTH);
         JSplitPane right = new JSplitPane(JSplitPane.VERTICAL_SPLIT, registers(), ramView());
@@ -168,60 +165,32 @@ public final class BusicomDebuggerWindow extends JFrame {
     // Symbols and instruction boundaries
     // ------------------------------------------------------------------
 
-    private void loadSymbols() {
-        try (InputStream in = BusicomDebuggerWindow.class.getResourceAsStream("/busicom-141pf.sym")) {
-            if (in == null) {
-                return;
-            }
-            BufferedReader r = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8));
-            String line;
-            while ((line = r.readLine()) != null) {
-                String note = null;
-                int semi = line.indexOf(';');
-                if (semi >= 0) {
-                    note = line.substring(semi + 1).trim();
-                    line = line.substring(0, semi);
-                }
-                String[] f = line.trim().split("\\s+");
-                if (f.length < 2 || !f[0].startsWith("0x")) {
-                    continue;
-                }
-                String[] range = f[0].split("-");
-                int from = Integer.decode(range[0]);
-                int to = range.length > 1 ? Integer.decode(range[1]) : from;
-                int i = 1;
-                if (f[i].equals("DATA")) {
-                    for (int a = from; a <= to; a++) {
-                        this.data[a] = true;
-                    }
-                    i++;
-                }
-                if (i < f.length && !f[i].equals("-")) {
-                    this.names.put(from, f[i]);
-                    this.addresses.put(f[i].toUpperCase(Locale.ROOT), from);
-                }
-                if (note != null && !note.isEmpty()) {
-                    this.notes.put(from, note);
-                }
-            }
+    /** Names, notes and data bytes of the program in the ROMs (also after loading another one). */
+    public void setSymbols(I4004Symbols symbols) {
+        this.symbols = symbols;
+        this.names.clear();
+        this.notes.clear();
+        this.addresses.clear();
+        this.names.putAll(symbols.getNames());
+        this.notes.putAll(symbols.getNotes());
+        for (Map.Entry<Integer, String> e : symbols.getNames().entrySet()) {
+            this.addresses.put(e.getValue().toUpperCase(Locale.ROOT), e.getKey());
         }
-        catch (IOException | RuntimeException ex) {
-            // without symbols the debugger still works
+        for (int a = 0; a < ROWS; a++) {
+            this.data[a] = symbols.isData(a);
         }
+        sweep();
+        this.codeModel.fireTableDataChanged();
     }
 
     /** Which bytes start an instruction (linear from 0, the DATA ranges are skipped). */
     private void sweep() {
-        java.util.Arrays.fill(this.start, false);
-        int a = 0;
-        while (a < ROWS) {
-            if (this.data[a]) {
-                a++;
-                continue;
-            }
-            this.start[a] = true;
-            a += Intel4004Debugger.instructionLength(this.mcs4.readRom(a));
+        byte[] image = new byte[ROWS];
+        for (int a = 0; a < ROWS; a++) {
+            image[a] = (byte)this.mcs4.readRom(a);
         }
+        boolean[] s = I4004Disasm.instructionStarts(image, this.symbols);
+        System.arraycopy(s, 0, this.start, 0, ROWS);
     }
 
     private boolean isOperand(int row) {
