@@ -15,7 +15,7 @@ mvn exec:java               # start the Seiko UC-2000 emulator (needs UC2000.rom
 
 In NetBeans (or any other IDE with Maven support) simply open the folder
 containing `pom.xml` as a project; *Run Project* starts `org.jemu.JEmu`, a window to choose the
-emulator (Seiko UC-2000, Busicom 141-PF, CP/M machine). It
+emulator (Seiko UC-2000, Busicom 141-PF, Sinclair ZX81, CP/M machine). It
 remembers the last choice. An argument starts an emulator directly, e.g.
 `java -cp target/classes org.jemu.JEmu uc2000` (`--list` shows all); in NetBeans put the id into
 *Project Properties → Run → Arguments*.
@@ -27,6 +27,7 @@ Packages:
 | `org.jemu.micro` | base interfaces and classes: `CPU`, `Debugger`, `Memory`, `IO`, exceptions |
 | `org.jemu.micro.debug` | generic debugger GUI for every `Debugger` |
 | `org.jemu.micro.z80` | Zilog Z80 (complete, passes ZEXALL), debugger |
+| `org.jemu.micro.zx81` | Sinclair ZX81: `ZX81` (machine with ULA), `ZX81Tape` (cassette), `ui.ZX81Viewer` |
 | `org.jemu.micro.z80.cpm` | CP/M machine: `CpmRunner` (runs .COM console programs), `ui.CpmViewer` (window with terminal) |
 | `org.jemu.micro.i4004` | Intel 4004 with the MCS-4 chips around it (ROMs 4001, RAMs 4002), debugger |
 | `org.jemu.micro.i4004.tools` | 4004 assembler `I4004Asm`, disassembler `I4004Disasm`, symbol files |
@@ -63,6 +64,31 @@ The exercisers are GPL and not part of JEmu; get them e.g. from
 [github.com/agn453/ZEXALL](https://github.com/agn453/ZEXALL) and run them as tests with
 
     mvn test -Djemu.zex=../z80tests
+
+## Sinclair ZX81
+
+`JEmu zx81` starts a ZX81 (Z80 at 3.25 MHz, 1 or 16 KB RAM). The picture is
+made as on the real machine: the CPU executes the display file, the ULA
+turns the bytes into characters, bit 6 of R ends each text line (INT), the
+NMI generator counts the lines in SLOW mode and IN/OUT on port FE make the
+vertical sync. So FAST mode (no picture while computing) and SLOW mode work
+like the original.
+
+Keys: letters, digits, Enter, Space, Shift and `.` as on the ZX81;
+Backspace = RUBOUT, cursor keys = Shift+5..8, `,` = Shift+`.`, Esc = BREAK
+(*Help → Keyboard* explains the one-key keywords). *File → Load program*
+loads a .P file through the cassette: JEmu types `LOAD ""` and plays the
+file as a tape signal into the ROM's own LOAD routine (fast forward). A
+`SAVE "NAME"` typed on the ZX81 is recorded and stored as a .P file.
+*Machine*: reset (F12), pause (F5), 1 KB / 16 KB RAM, ROM edition, real
+speed or full speed.
+
+The ROM is not part of JEmu (copyright Sinclair Research / Nine Tiles;
+whether Amstrad's permission for the Spectrum ROMs covers it is unclear).
+Copy it to `src/main/resources` as `zx81.rom` or as `zx81.edition1.rom`,
+`zx81.edition2.rom`, `zx81.edition3.rom` (all three are offered in the
+menu), or choose the file when the window asks for it. Without a ROM the
+ZX81 tests are skipped.
 
 ## Busicom 141-PF
 

@@ -48,4 +48,11 @@ public interface Z80Bus {
     /** Writes to an I/O port. The full 16-bit port address is given. */
     default void out(int port, int value) {
     }
+
+    /**
+     * Called when the CPU accepts a maskable interrupt (the interrupt
+     * acknowledge cycle). The ZX81 synchronises its line timing here.
+     */
+    default void interruptAcknowledged() {
+    }
 }

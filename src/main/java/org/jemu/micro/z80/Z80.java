@@ -263,6 +263,7 @@ public class Z80 implements CPU {
         iff1 = false;
         iff2 = false;
         incR();
+        bus.interruptAcknowledged();
         switch (im) {
             case 1:
                 push(pc);
