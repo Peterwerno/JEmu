@@ -52,7 +52,7 @@ public class DebuggerGUI extends JFrame implements ActionListener, ListSelection
     public static final int DEBUGGER_LINES = 600;
      
     Debugger debugger;
-    long startAddress = 0x1800L;
+    long startAddress;
     int displayType = DISPLAY_HEX;
     String[] addresses = new String[DEBUGGER_LINES];
     String[] opcodes = new String[DEBUGGER_LINES];
@@ -89,10 +89,9 @@ public class DebuggerGUI extends JFrame implements ActionListener, ListSelection
     }
     
     public final void initialize() {
+        this.startAddress = debugger.getProgramCounter();
         createOpCodeTable();
         createRegisterTable();
-        
-        this.startAddress = debugger.getProgramCounter();
         
         this.dataModel = new AbstractTableModel() {
             @Override
@@ -151,7 +150,8 @@ public class DebuggerGUI extends JFrame implements ActionListener, ListSelection
         add(scrollpane2);
         
         setSize(1170, 610);
-        setTitle("JEmu Debugger");
+        setTitle("JEmu Debugger - " + debugger.getClass().getSimpleName().replace("Debugger", ""));
+        setDefaultCloseOperation(DISPOSE_ON_CLOSE);     // the JVM ends with the last window
         setLayout(null);
         setVisible(true);
         

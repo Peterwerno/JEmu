@@ -14,9 +14,11 @@ mvn exec:java               # start the Seiko UC-2000 emulator (needs UC2000.rom
 ```
 
 In NetBeans (or any other IDE with Maven support) simply open the folder
-containing `pom.xml` as a project; *Run Project* starts `org.jemu.micro.uc2000.ui.UC2000Viewer`; the
-generic debugger GUI (opens a Z80 with 64 KB RAM) is `org.jemu.micro.debug.DebuggerGUI`;
-`org.jemu.micro.i4004.Intel4004Debugger` opens it with an Intel 4004.
+containing `pom.xml` as a project; *Run Project* starts `org.jemu.JEmu`, a window to choose the
+emulator (Seiko UC-2000, Intel 4004 debugger, Z80 debugger; the Busicom 141-PF follows). It
+remembers the last choice. An argument starts an emulator directly, e.g.
+`java -cp target/classes org.jemu.JEmu uc2000` (`--list` shows all); in NetBeans put the id into
+*Project Properties → Run → Arguments*.
 
 Packages:
 
@@ -41,7 +43,7 @@ firmware ROM. The ROM image is not part of this repository. Copy `UC2000.rom`
 (`assets/UC2000.rom`) to `src/main/resources/UC2000.rom`; without it the
 firmware test is skipped.
 
-Run `org.jemu.micro.uc2000.ui.UC2000Viewer` (default for *Run Project*). Keys: 1/Left = SET,
+Run `org.jemu.micro.uc2000.ui.UC2000Viewer` (or `JEmu uc2000`). Keys: 1/Left = SET,
 2/M = MODE, 3/Space = TRANSMIT, 4/Right = SELECT, +/- = contrast (sent like the
 CNT key of the UC-2200 keyboard). Applications are uploaded
 through the emulated TRANSMIT interface (menu *Application*); afterwards they
