@@ -3200,7 +3200,7 @@ public class Z80Debugger extends Z80 implements Debugger {
     
     /**
      * Sets a register value
-     * 
+     *
      * @param registerName (String) the register name
      * @param registerValue (long) the new register value
      * @throws IllegalRegisterException if the register does not exist
@@ -3208,296 +3208,50 @@ public class Z80Debugger extends Z80 implements Debugger {
      */
     @Override
     public void setRegisterValue(String registerName, long registerValue) throws IllegalRegisterException, IllegalRegisterValueException {
-        switch (registerName) {
-            case "A":
-                checkValueSize(registerValue , 8);
-                this.regA = (byte)registerValue;
-                break;
-                
-            case "F":
-                checkValueSize(registerValue , 8);
-                this.regF = (byte)registerValue;
-                break;
-                
-            case "B":
-                checkValueSize(registerValue , 8);
-                this.regB = (byte)registerValue;
-                break;
-                
-            case "C":
-                checkValueSize(registerValue , 8);
-                this.regC = (byte)registerValue;
-                break;
-                
-            case "D":
-                checkValueSize(registerValue , 8);
-                this.regD = (byte)registerValue;
-                break;
-                
-            case "E":
-                checkValueSize(registerValue , 8);
-                this.regE = (byte)registerValue;
-                break;
-                
-            case "H":
-                checkValueSize(registerValue , 8);
-                this.regH = (byte)registerValue;
-                break;
-                
-            case "L":
-                checkValueSize(registerValue , 8);
-                this.regL = (byte)registerValue;
-                break;
-                
-            case "A'":
-                checkValueSize(registerValue , 8);
-                this.regA2 = (byte)registerValue;
-                break;
-                
-            case "F'":
-                checkValueSize(registerValue , 8);
-                this.regF2 = (byte)registerValue;
-                break;
-                
-            case "B'":
-                checkValueSize(registerValue , 8);
-                this.regB2 = (byte)registerValue;
-                break;
-                
-            case "C'":
-                checkValueSize(registerValue , 8);
-                this.regC2 = (byte)registerValue;
-                break;
-                
-            case "D'":
-                checkValueSize(registerValue , 8);
-                this.regD2 = (byte)registerValue;
-                break;
-                
-            case "E'":
-                checkValueSize(registerValue , 8);
-                this.regE2 = (byte)registerValue;
-                break;
-                
-            case "H'":
-                checkValueSize(registerValue , 8);
-                this.regH2 = (byte)registerValue;
-                break;
-                
-            case "L'":
-                checkValueSize(registerValue , 8);
-                this.regL2 = (byte)registerValue;
-                break;
-                
-            case "PC":
-                checkValueSize(registerValue, 16);
-                this.regPC = (short)registerValue;
-                break;
-                
-            case "SP":
-                checkValueSize(registerValue, 16);
-                this.regSP = (short)registerValue;
-                break;
-                
-            case "IX":
-                checkValueSize(registerValue, 16);
-                this.regIX = (short)registerValue;
-                break;
-                
-            case "IY":
-                checkValueSize(registerValue, 16);
-                this.regIY = (short)registerValue;
-                break;
-                
-            case "BC":
-                checkValueSize(registerValue, 16);
-                try {
-                    this.setRegister16((byte)0x00, (short)registerValue);
-                }
-                catch (OpCodeException ex) {
-                    throw new IllegalRegisterException("Error setting register BC");
-                }
-                break;
-                
-            case "DE":
-                checkValueSize(registerValue, 16);
-                try {
-                    this.setRegister16((byte)0x01, (short)registerValue);
-                }
-                catch (OpCodeException ex) {
-                    throw new IllegalRegisterException("Error setting register DE");
-                }
-                break;
-                
-            case "HL":
-                checkValueSize(registerValue, 16);
-                try {
-                    this.setRegister16((byte)0x02, (short)registerValue);
-                }
-                catch (OpCodeException ex) {
-                    throw new IllegalRegisterException("Error setting register HL");
-                }
-                break;
-                
-            default:
-                throw new IllegalRegisterException("Register " + registerName + " does not exist");
+        int size = Z80.registerSize(registerName);
+        if (size == 0) {
+            throw new IllegalRegisterException("Register " + registerName + " does not exist");
         }
+        checkValueSize(registerValue, size);
+        this.setRegister(registerName, (int) registerValue);
     }
-    
+
     /**
      * Returns a register value
-     * 
+     *
      * @param registerName (String) the register name
      * @throws IllegalRegisterException if the register does not exist
      */
     @Override
     public long getRegisterValue(String registerName) throws IllegalRegisterException {
-        switch (registerName) {
-            case "A":
-                return Byte.toUnsignedLong(this.regA);
-                
-            case "F":
-                return Byte.toUnsignedLong(this.regF);
-                
-            case "B":
-                return Byte.toUnsignedLong(this.regB);
-                
-            case "C":
-                return Byte.toUnsignedLong(this.regC);
-                
-            case "D":
-                return Byte.toUnsignedLong(this.regD);
-                
-            case "E":
-                return Byte.toUnsignedLong(this.regE);
-                
-            case "H":
-                return Byte.toUnsignedLong(this.regH);
-                
-            case "L":
-                return Byte.toUnsignedLong(this.regL);
-                
-            case "A'":
-                return Byte.toUnsignedLong(this.regA2);
-                
-            case "F'":
-                return Byte.toUnsignedLong(this.regF2);
-                
-            case "B'":
-                return Byte.toUnsignedLong(this.regB2);
-                
-            case "C'":
-                return Byte.toUnsignedLong(this.regC2);
-                
-            case "D'":
-                return Byte.toUnsignedLong(this.regD2);
-                
-            case "E'":
-                return Byte.toUnsignedLong(this.regE2);
-                
-            case "H'":
-                return Byte.toUnsignedLong(this.regH2);
-                
-            case "L'":
-                return Byte.toUnsignedLong(this.regL2);
-                
-            case "I":
-                return Byte.toUnsignedInt(this.regI);
-                
-            case "R":
-                return Byte.toUnsignedInt(this.regR);
-                
-            case "PC":
-                return Short.toUnsignedLong(this.regPC);
-                
-            case "SP":
-                return Short.toUnsignedLong(this.regSP);
-                
-            case "IX":
-                return Short.toUnsignedLong(this.regIX);
-                
-            case "IY":
-                return Short.toUnsignedLong(this.regIY);
-                
-            case "BC":
-                try {
-                    return Short.toUnsignedLong(this.getRegister16((byte)0x00));
-                }
-                catch (OpCodeException ex) {
-                    throw new IllegalRegisterException(ex.getMessage());
-                }
-                
-            case "DE":
-                try {
-                    return Short.toUnsignedLong(this.getRegister16((byte)0x01));
-                }
-                catch (OpCodeException ex) {
-                    throw new IllegalRegisterException(ex.getMessage());
-                }
-                
-                
-            case "HL":
-                try {
-                    return Short.toUnsignedLong(this.getRegister16((byte)0x02));
-                }
-                catch (OpCodeException ex) {
-                    throw new IllegalRegisterException(ex.getMessage());
-                }
-                
-            default:
-                throw new IllegalRegisterException("Register " + registerName + " does not exist");
+        try {
+            return this.getRegister(registerName);
+        } catch (IllegalArgumentException ex) {
+            throw new IllegalRegisterException(ex.getMessage());
         }
     }
-    
+
     @Override
     public long getProgramCounter() {
-        return Short.toUnsignedLong(this.regPC);
+        return this.pc;
     }
-    
+
     @Override
     public void setProgramCounter(long programCounter) throws IllegalRegisterValueException {
-        if((programCounter < -32768) || (programCounter >= 65535))
+        if ((programCounter < 0) || (programCounter > 0xFFFF))
             throw new IllegalRegisterValueException("Value " + programCounter + " too large to fit in program counter");
-        
-        this.regPC = (short)programCounter;
+        this.pc = (int) programCounter;
     }
 
     @Override
     public int getRegisterSize(String registerName) throws IllegalRegisterException {
-        switch (registerName) {
-            case "A":
-            case "F":
-            case "B":
-            case "C":
-            case "D":
-            case "E":
-            case "H":
-            case "L":
-            case "A'":
-            case "F'":
-            case "B'":
-            case "C'":
-            case "D'":
-            case "E'":
-            case "H'":
-            case "L'":
-            case "I":
-            case "R":
-                return 8;
-                
-            case "PC":
-            case "SP":
-            case "IX":
-            case "IY":
-            case "BC":
-            case "DE":
-            case "HL":
-                return 16;
-                
-            default:
-                throw new IllegalRegisterException("Register " + registerName + " does not exist");
+        int size = Z80.registerSize(registerName);
+        if (size == 0) {
+            throw new IllegalRegisterException("Register " + registerName + " does not exist");
         }
+        return size;
     }
+
     /**
      * Return the code length 
      * 

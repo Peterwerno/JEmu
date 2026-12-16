@@ -26,7 +26,8 @@ Packages:
 |---|---|
 | `org.jemu.micro` | base interfaces and classes: `CPU`, `Debugger`, `Memory`, `IO`, exceptions |
 | `org.jemu.micro.debug` | generic debugger GUI for every `Debugger` |
-| `org.jemu.micro.z80` | Zilog Z80 |
+| `org.jemu.micro.z80` | Zilog Z80 (complete, passes ZEXALL), debugger |
+| `org.jemu.micro.z80.cpm` | `CpmRunner`: runs CP/M console programs (.COM) |
 | `org.jemu.micro.i4004` | Intel 4004 with the MCS-4 chips around it (ROMs 4001, RAMs 4002), debugger |
 | `org.jemu.micro.i4004.tools` | 4004 assembler `I4004Asm`, disassembler `I4004Disasm`, symbol files |
 | `org.jemu.micro.busicom` | Busicom 141-PF calculator (4004, shift registers 4003, keyboard, drum printer), viewer |
@@ -36,6 +37,28 @@ Packages:
 
 The original NetBeans 8 / Ant project files were removed in favour of the Maven build;
 they are still available in the Git history.
+
+## Zilog Z80
+
+`Z80` (package `org.jemu.micro.z80`) emulates the complete Z80 instruction set:
+the documented instructions, the undocumented ones (SLL, IXH/IXL/IYH/IYL,
+DDCB with copy into a register, the ED mirrors, `IN F,(C)`, `OUT (C),0`), the
+undocumented flags 3 and 5 including the internal MEMPTR register, exact
+T-states per instruction, the R register, HALT, NMI and INT in modes 0, 1 and 2.
+A machine connects to the CPU through `Z80Bus` (memory, opcode fetch, 16-bit
+I/O ports); `Z80RamBus` is plain 64 KB RAM.
+
+`CpmRunner` (package `org.jemu.micro.z80.cpm`) loads a CP/M .COM program at
+0x0100 and emulates the console functions of the BDOS (1, 2, 6, 9, 11, 12):
+
+    java -cp target/classes org.jemu.micro.z80.cpm.CpmRunner zexall.com
+
+The core passes Frank D. Cringle's instruction exercisers ZEXDOC (documented
+flags) and ZEXALL (all flags), about 47 billion T-states each, in roughly a minute.
+The exercisers are GPL and not part of JEmu; get them e.g. from
+[github.com/agn453/ZEXALL](https://github.com/agn453/ZEXALL) and run them as tests with
+
+    mvn test -Djemu.zex=../z80tests
 
 ## Busicom 141-PF
 
