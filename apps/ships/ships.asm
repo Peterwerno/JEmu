@@ -181,6 +181,7 @@ playerWait:
     larb B1
     lcrb B0
     ldi RB4, 5                  ;firmware mode "busy": no display, no alarm
+    ldi RC0, 0                  ;firmware inactivity counter: no return to the time after 10 min
     call 0x142
     ldi RB4, 1                  ;firmware mode "application"
     lcrb B3
@@ -671,6 +672,7 @@ drawAllRow:
     larb B1
     lcrb B0
     ldi RB4, 5                  ;firmware mode "busy": no display, no alarm
+    ldi RC0, 0                  ;firmware inactivity counter: no return to the time after 10 min
     call 0x142
     ldi RB4, 1                  ;firmware mode "application"
     lcrb B3
@@ -983,6 +985,7 @@ delayT0Loop:
     larb B1
     lcrb B0
     ldi RB4, 5                  ;firmware mode "busy": no display, no alarm
+    ldi RC0, 0                  ;firmware inactivity counter: no return to the time after 10 min
     call 0x142
     ldi RB4, 1                  ;firmware mode "application"
     lcrb B3
@@ -1007,6 +1010,7 @@ waitStartLoop:
     larb B1
     lcrb B0
     ldi RB4, 5                  ;firmware mode "busy": no display, no alarm
+    ldi RC0, 0                  ;firmware inactivity counter: no return to the time after 10 min
     call 0x142
     ldi RB4, 1                  ;firmware mode "application"
     lcrb B3

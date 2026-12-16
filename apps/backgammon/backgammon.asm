@@ -1072,10 +1072,10 @@ clockTick:
     larb B1
     lcrb B0
     ldi RB4, 5                  ;firmware mode "busy": no display, no alarm
+    ldi RC0, 0                  ;firmware inactivity counter: no return to the time after 10 min
     call 0x142
     ldi RB4, 1                  ;firmware mode "application"
-    lcrb B3
-    larb B1
+    lcrb B3                     ;(AB is still B1: TIME_TICK does not change it)
     ret
 
 ;--- wait for a button: t0 = SR7 (MODE leaves the game) ---
@@ -1089,10 +1089,10 @@ waitKeyLoop:
     larb B1
     lcrb B0
     ldi RB4, 5                  ;firmware mode "busy": no display, no alarm
+    ldi RC0, 0                  ;firmware inactivity counter: no return to the time after 10 min
     call 0x142
     ldi RB4, 1                  ;firmware mode "application"
-    lcrb B3
-    larb B1
+    lcrb B3                     ;(AB is still B1: TIME_TICK does not change it)
 waitKeyLoopClock:
     call random
     in t0, SR7
@@ -1115,10 +1115,10 @@ delayT0Loop:
     larb B1
     lcrb B0
     ldi RB4, 5                  ;firmware mode "busy": no display, no alarm
+    ldi RC0, 0                  ;firmware inactivity counter: no return to the time after 10 min
     call 0x142
     ldi RB4, 1                  ;firmware mode "application"
-    lcrb B3
-    larb B1
+    lcrb B3                     ;(AB is still B1: TIME_TICK does not change it)
 delayT0LoopClock:
     in t2, SR14
     cmp t2, t1

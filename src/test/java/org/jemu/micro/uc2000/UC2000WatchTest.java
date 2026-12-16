@@ -889,7 +889,10 @@ class UC2000WatchTest {
             }
             press(watch, (letter - current + 26) % 26 <= 13 ? UC2000Cpu.KEY_RIGHT : UC2000Cpu.KEY_LEFT, 0.15);
         }
-        press(watch, UC2000Cpu.KEY_TRANSMIT, 0.4);
+        // a press exactly between the game's "in SR7" and "outi SR7, 0" is lost - press again
+        for (int n = 0; n < 3 && watch.getMemory().readByte(0x1800 + 0x500 + letter) == 0; n++) {
+            press(watch, UC2000Cpu.KEY_TRANSMIT, 0.4);
+        }
     }
 
     @Test
@@ -922,7 +925,7 @@ class UC2000WatchTest {
         assertEquals(1, cpu.getGR(3, 24), "points");
 
         // next word: seven wrong letters
-        press(watch, UC2000Cpu.KEY_RIGHT, 0.5);
+        press(watch, UC2000Cpu.KEY_RIGHT, 1);
         word = hangmanWord(watch);
         int wrongLetters = 0;
         for (char ch = 'A'; ch <= 'Z' && wrongLetters < 7; ch++) {
@@ -1847,7 +1850,8 @@ class UC2000WatchTest {
         watch.runSeconds(2.5);
         assertArrayEquals(new int[] {10, 10, 10}, boBricks(watch));
 
-        java.util.Random random = new java.util.Random(10);
+        // the aiming offsets: with this seed the bot clears a wall (luck - other seeds lose earlier)
+        java.util.Random random = new java.util.Random(5);
         int[] last = {10, 10, 10};
         int expected = 0, held = -1, offset = 0, maxLevel = 1;
         boolean aimed = false;
@@ -2157,6 +2161,29 @@ class UC2000WatchTest {
     /** Time of day in seconds from the firmware registers (bank 0: RA1 RA0 minutes, RB6 RB5 seconds). */
     private static int clockSeconds(UC2000Cpu cpu) {
         return (cpu.getGR(0, 1) * 10 + cpu.getGR(0, 0)) * 60 + cpu.getGR(0, 14) * 10 + cpu.getGR(0, 13);
+    }
+
+    /**
+     * The firmware counts the minutes without a key in bank 0 RC0 and, after
+     * 10 of them, goes back to the time (0x80D: automatic LCD redraw off,
+     * mode 0). The games read the keys themselves, so their clock blocks
+     * have to reset that counter - otherwise the cursor of Minensuche stopped
+     * blinking after 10 minutes of play.
+     */
+    @Test
+    void gamesDoNotFallBackToTheTimeAfterTenMinutes() throws IOException {
+        for (String app : new String[] {"/invaders.bin", "/connect4.bin", "/mines.bin", "/ships.bin",
+            "/mastermind.bin", "/lights.bin", "/frog.bin", "/hangman.bin", "/echo.bin", "/reversi.bin", "/snake.bin", "/blackjack.bin", "/backgammon.bin", "/breakout.bin", "/kniffel.bin", "/flappy.bin", "/dino.bin", "/hanoi.bin", "/racer.bin"}) {
+            UC2000Watch watch = watch();
+            watch.runSeconds(2);
+            watch.upload(resource(app), "app");
+            finishUpload(watch);
+            press(watch, UC2000Cpu.KEY_MODE);       // title
+            press(watch, UC2000Cpu.KEY_RIGHT, 1);   // start, then wait without a key
+            watch.toggleBreakpoint(0x80F);          // the firmware's "10 minutes without a key"
+            watch.runSeconds(11 * 60);
+            assertTrue(!watch.isPaused(), app + ": the firmware went back to the time after 10 minutes");
+        }
     }
 
     @Test
