@@ -74,9 +74,11 @@ NMI generator counts the lines in SLOW mode and IN/OUT on port FE make the
 vertical sync. So FAST mode (no picture while computing) and SLOW mode work
 like the original.
 
-Keys: letters, digits, Enter, Space, Shift and `.` as on the ZX81;
-Backspace = RUBOUT, cursor keys = Shift+5..8, `,` = Shift+`.`, Esc = BREAK
-(*Help → Keyboard* explains the one-key keywords). *File → Load program*
+Keys: letters, digits, Enter, Space, Shift and `.` as on the ZX81; symbols
+such as `"` `$` `(` `+` `=` as on the PC keyboard; Backspace = RUBOUT, cursor
+keys = Shift+5..8, Esc = BREAK. *View → ZX81 keyboard* (Cmd/Ctrl+K) shows the
+original keyboard with all keywords, shifted symbols and functions; its keys
+can be clicked (SHIFT stays down until the next key). *File → Load program*
 loads a .P file through the cassette: JEmu types `LOAD ""` and plays the
 file as a tape signal into the ROM's own LOAD routine (fast forward). A
 `SAVE "NAME"` typed on the ZX81 is recorded and stored as a .P file.

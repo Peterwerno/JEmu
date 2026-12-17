@@ -35,13 +35,17 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.prefs.Preferences;
 
 import javax.swing.BorderFactory;
 import javax.swing.ButtonGroup;
+import javax.swing.JCheckBoxMenuItem;
 import javax.swing.JComponent;
+import javax.swing.JPanel;
 import javax.swing.JFileChooser;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
@@ -74,6 +78,7 @@ public class ZX81Viewer {
     private static final String PREF_RAM = "zx81Ram";
     private static final String PREF_FULL = "zx81FullSpeed";
     private static final String PREF_EDITION = "zx81Edition";
+    private static final String PREF_KEYBOARD = "zx81Keyboard";
 
     /** ROM files looked for on the class path (src/main/resources), with their menu names. */
     static final String[][] ROMS = {
@@ -90,6 +95,11 @@ public class ZX81Viewer {
     private final int[] pixels = new int[ZX81.SCREEN_WIDTH * ZX81.SCREEN_HEIGHT];
     private final Screen screen = new Screen();
     private final Map<Integer, Key[]> heldKeys = new HashMap<>();
+    private Set<Key> mouseKeys = EnumSet.noneOf(Key.class);
+    private final ZX81Keyboard keyboard = new ZX81Keyboard(keys -> {
+        mouseKeys = keys;
+        applyKeys();
+    });
     private final Timer repaintTimer;
     private final Thread worker;
     private final KeyEventDispatcher keyDispatcher = this::dispatchKey;
@@ -112,7 +122,12 @@ public class ZX81Viewer {
         frame.setJMenuBar(createMenu());
         frame.getContentPane().add(screen, BorderLayout.CENTER);
         status.setBorder(BorderFactory.createEmptyBorder(3, 8, 3, 8));
-        frame.getContentPane().add(status, BorderLayout.SOUTH);
+        JPanel bottom = new JPanel(new BorderLayout());
+        keyboard.setPressedState(k -> zx.isPressed(k) || mouseKeys.contains(k));
+        keyboard.setVisible(prefs.getBoolean(PREF_KEYBOARD, true));
+        bottom.add(keyboard, BorderLayout.CENTER);
+        bottom.add(status, BorderLayout.SOUTH);
+        frame.getContentPane().add(bottom, BorderLayout.SOUTH);
         frame.addWindowListener(new WindowAdapter() {
             @Override
             public void windowClosed(WindowEvent e) {
@@ -213,6 +228,13 @@ public class ZX81Viewer {
         machine.add(full);
         bar.add(machine);
 
+        JMenu view = new JMenu("View");
+        JCheckBoxMenuItem showKeyboard = new JCheckBoxMenuItem("ZX81 keyboard", keyboard.isVisible());
+        showKeyboard.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_K, menuKey));
+        showKeyboard.addActionListener(e -> showKeyboard(showKeyboard.isSelected()));
+        view.add(showKeyboard);
+        bar.add(view);
+
         JMenu help = new JMenu("Help");
         JMenuItem keys = new JMenuItem("Keyboard");
         keys.addActionListener(e -> JOptionPane.showMessageDialog(frame,
@@ -221,16 +243,34 @@ public class ZX81Viewer {
                 + "J = LOAD, S = SAVE, R = RUN, L = LET, G = GOTO, E = REM.\n"
                 + "Shift + key gives the red symbol on the key, e.g. Shift+P = \".\n"
                 + "Shift+Enter = FUNCTION mode, Shift+9 = GRAPHICS mode.\n\n"
+                + "View > ZX81 keyboard (Cmd/Ctrl+K) shows the original keyboard with\n"
+                + "all keywords; its keys can be clicked (click SHIFT, then the key).\n\n"
                 + "PC keys:\n"
                 + "  Letters, digits, Enter, Space, Shift, . as on the ZX81\n"
+                + "  Symbols as on your keyboard: \" $ ( ) + - * / = < > : ; ? ,\n"
                 + "  Backspace = RUBOUT (Shift+0)\n"
                 + "  Cursor keys = Shift+5/6/7/8\n"
-                + "  , = Shift+.     Esc = BREAK (Shift+Space)\n"
+                + "  Esc = BREAK (Shift+Space)\n"
                 + "  F5 pause, F12 reset",
                 "ZX81 keyboard", JOptionPane.INFORMATION_MESSAGE));
         help.add(keys);
         bar.add(help);
         return bar;
+    }
+
+    private void showKeyboard(boolean show) {
+        if (show == keyboard.isVisible()) {
+            return;
+        }
+        prefs.putBoolean(PREF_KEYBOARD, show);
+        int height = keyboard.getPreferredSize().height;
+        keyboard.setVisible(show);
+        if (show && frame.getWidth() < keyboard.getPreferredSize().width) {
+            frame.pack();
+        } else {
+            frame.setSize(frame.getWidth(), frame.getHeight() + (show ? height : -height));
+        }
+        frame.validate();
     }
 
     private void setFullSpeed(boolean full) {
@@ -359,6 +399,9 @@ public class ZX81Viewer {
             image.setRGB(0, 0, ZX81.SCREEN_WIDTH, ZX81.SCREEN_HEIGHT, pixels, 0, ZX81.SCREEN_WIDTH);
             screen.repaint();
         }
+        if (keyboard.isVisible()) {
+            keyboard.refresh();
+        }
         StringBuilder sb = new StringBuilder();
         sb.append(m.getRamSize() / 1024).append(" KB RAM");
         sb.append((m.peek(0x403B) & 0x80) != 0 ? " - SLOW" : " - FAST"); // CDFLAG bit 7
@@ -380,6 +423,9 @@ public class ZX81Viewer {
 
     private static final Map<Integer, Key[]> KEYMAP = new HashMap<>();
 
+    /** Characters typed on the PC that are SHIFT + a key on the ZX81. */
+    private static final Map<Character, Key> SYMBOLS = new HashMap<>();
+
     static {
         for (char c = 'A'; c <= 'Z'; c++) {
             KEYMAP.put(KeyEvent.VK_A + (c - 'A'), new Key[] {Key.valueOf(String.valueOf(c))});
@@ -400,15 +446,33 @@ public class ZX81Viewer {
         KEYMAP.put(KeyEvent.VK_UP, new Key[] {Key.SHIFT, Key.N7});
         KEYMAP.put(KeyEvent.VK_RIGHT, new Key[] {Key.SHIFT, Key.N8});
         KEYMAP.put(KeyEvent.VK_ESCAPE, new Key[] {Key.SHIFT, Key.SPACE});
+
+        String symbols = ":;?/\"()$=+-£,><*";
+        Key[] keys = {Key.Z, Key.X, Key.C, Key.V, Key.P, Key.I, Key.O, Key.U, Key.L, Key.K, Key.J,
+            Key.SPACE, Key.DOT, Key.M, Key.N, Key.B};
+        for (int i = 0; i < keys.length; i++) {
+            SYMBOLS.put(symbols.charAt(i), keys[i]);
+        }
     }
 
     private boolean dispatchKey(KeyEvent e) {
         if (!frame.isActive() || e.isMetaDown() || (e.isControlDown() && e.getKeyCode() != KeyEvent.VK_CONTROL)) {
             return false;
         }
-        Key[] keys = KEYMAP.get(e.getKeyCode());
+        Key[] keys = null;
+        if (e.getID() == KeyEvent.KEY_PRESSED) {
+            Key symbol = SYMBOLS.get(e.getKeyChar());
+            if (symbol != null) {
+                keys = new Key[] {Key.SHIFT, symbol};
+            }
+        } else if (e.getID() == KeyEvent.KEY_RELEASED) {
+            keys = heldKeys.get(e.getKeyCode());
+        }
         if (keys == null) {
-            return false;
+            keys = KEYMAP.get(e.getKeyCode());
+        }
+        if (keys == null) {
+            return e.getID() == KeyEvent.KEY_TYPED && SYMBOLS.containsKey(e.getKeyChar());
         }
         if (e.getID() == KeyEvent.KEY_PRESSED) {
             heldKeys.put(e.getKeyCode(), keys);
@@ -431,6 +495,9 @@ public class ZX81Viewer {
             for (Key k : keys) {
                 m.press(k);
             }
+        }
+        for (Key k : mouseKeys) {
+            m.press(k);
         }
     }
 
