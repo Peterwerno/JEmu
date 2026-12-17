@@ -27,6 +27,7 @@ Packages:
 | `org.jemu.micro` | base interfaces and classes: `CPU`, `Debugger`, `Memory`, `IO`, exceptions |
 | `org.jemu.micro.debug` | generic debugger GUI for every `Debugger` |
 | `org.jemu.micro.z80` | Zilog Z80 (complete, passes ZEXALL), debugger |
+| `org.jemu.micro.mos6502` | MOS 6502 and 6510 (complete, cycle exact, passes Klaus Dormann's and Tom Harte's tests), disassembler |
 | `org.jemu.micro.zx81` | Sinclair ZX81: `ZX81` (machine with ULA), `ZX81Tape` (cassette), `ui.ZX81Viewer` |
 | `org.jemu.micro.z80.cpm` | CP/M machine: `CpmRunner` (runs .COM console programs), `ui.CpmViewer` (window with terminal) |
 | `org.jemu.micro.i4004` | Intel 4004 with the MCS-4 chips around it (ROMs 4001, RAMs 4002), debugger |
@@ -64,6 +65,27 @@ The exercisers are GPL and not part of JEmu; get them e.g. from
 [github.com/agn453/ZEXALL](https://github.com/agn453/ZEXALL) and run them as tests with
 
     mvn test -Djemu.zex=../z80tests
+
+## MOS 6502 / 6510
+
+`MOS6502` (package `org.jemu.micro.mos6502`) is the NMOS 6502 with all 256
+opcodes – the undocumented ones included (SLO, RLA, SRE, RRA, SAX, LAX, DCP,
+ISC, ANC, ALR, ARR, ANE, LXA, SBX, LAS, SHA, SHX, SHY, TAS, JAM) – the
+decimal mode with its NMOS flags, IRQ and NMI with the interrupt delay of
+CLI/SEI/PLP. Every bus cycle is one call of `M6502Bus` in the order of the
+real chip, including the dummy reads and the double write of
+read-modify-write instructions; so the cycle count is exact and devices see
+what they would see on a real machine. `MOS6510` adds the I/O port of the
+C64 at $00/$01. `M6502Opcodes` has the opcode table and a disassembler.
+
+The core passes Klaus Dormann's functional test and all 2.44 million of Tom
+Harte's single step tests for the 6502 (registers, memory and every bus
+cycle). Both suites are not part of JEmu:
+
+    git clone https://github.com/Klaus2m5/6502_65C02_functional_tests.git ../6502tests
+    git clone --depth 1 --filter=blob:none --sparse https://github.com/SingleStepTests/65x02.git ../65x02
+    (cd ../65x02 && git sparse-checkout set 6502/v1)
+    mvn test -Djemu.6502tests=../6502tests -Djemu.harte=../65x02/6502/v1
 
 ## Sinclair ZX81
 
