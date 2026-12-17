@@ -74,6 +74,8 @@ public class MOS6502 implements CPU {
     /** The I flag as seen by the interrupt poll at the end of the last instruction. */
     private boolean pollI = true;
     private boolean decimalEnabled = true;
+    /** Address of the last executed instruction (-1: an interrupt was taken). */
+    private int lastInstruction = -1;
 
     public MOS6502() {
         this(new M6502RamBus());
@@ -152,12 +154,14 @@ public class MOS6502 implements CPU {
             rd(0xFFFF);
             return 1;
         }
+        lastInstruction = -1;
         if (nmiPending) {
             nmiPending = false;
             interrupt(0xFFFA);
         } else if (irqLine && !pollI) {
             interrupt(0xFFFE);
         } else {
+            lastInstruction = pc;
             int op = rd(pc);
             pc = (pc + 1) & 0xFFFF;
             boolean iBefore = (p & FLAG_I) != 0;
@@ -660,6 +664,12 @@ public class MOS6502 implements CPU {
     public int getPC() { return pc; }
     public long getCycles() { return cycles; }
     public boolean isJammed() { return jammed; }
+
+    /**
+     * Address of the instruction executed by the last {@link #runNextOpCode()}
+     * (where SYNC was high), or -1 if it took an interrupt instead.
+     */
+    public int getLastInstruction() { return lastInstruction; }
 
     public void setA(int v) { a = v & 0xFF; }
     public void setX(int v) { x = v & 0xFF; }

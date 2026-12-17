@@ -34,3 +34,5 @@ nb-configuration.xml
 
 # Firmware ROM images (not distributed with the project)
 *.rom
+# KIM-1 ROMs (not ours to distribute)
+src/main/resources/kim1/

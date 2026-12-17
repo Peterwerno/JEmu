@@ -15,7 +15,7 @@ mvn exec:java               # start the Seiko UC-2000 emulator (needs UC2000.rom
 
 In NetBeans (or any other IDE with Maven support) simply open the folder
 containing `pom.xml` as a project; *Run Project* starts `org.jemu.JEmu`, a window to choose the
-emulator (Seiko UC-2000, Busicom 141-PF, Sinclair ZX81, CP/M machine). It
+emulator (Seiko UC-2000, Busicom 141-PF, Sinclair ZX81, KIM-1, CP/M machine). It
 remembers the last choice. An argument starts an emulator directly, e.g.
 `java -cp target/classes org.jemu.JEmu uc2000` (`--list` shows all); in NetBeans put the id into
 *Project Properties → Run → Arguments*.
@@ -28,6 +28,7 @@ Packages:
 | `org.jemu.micro.debug` | generic debugger GUI for every `Debugger` |
 | `org.jemu.micro.z80` | Zilog Z80 (complete, passes ZEXALL), debugger |
 | `org.jemu.micro.mos6502` | MOS 6502 and 6510 (complete, cycle exact, passes Klaus Dormann's and Tom Harte's tests), disassembler |
+| `org.jemu.micro.kim1` | MOS KIM-1: `KIM1`, `MOS6530` (RRIOT), `KIM1Program` (paper tape, Intel HEX), `ui.KIM1Viewer` |
 | `org.jemu.micro.zx81` | Sinclair ZX81: `ZX81` (machine with ULA), `ZX81Tape` (cassette), `ui.ZX81Viewer` |
 | `org.jemu.micro.z80.cpm` | CP/M machine: `CpmRunner` (runs .COM console programs), `ui.CpmViewer` (window with terminal) |
 | `org.jemu.micro.i4004` | Intel 4004 with the MCS-4 chips around it (ROMs 4001, RAMs 4002), debugger |
@@ -65,6 +66,27 @@ The exercisers are GPL and not part of JEmu; get them e.g. from
 [github.com/agn453/ZEXALL](https://github.com/agn453/ZEXALL) and run them as tests with
 
     mvn test -Djemu.zex=../z80tests
+
+## MOS KIM-1
+
+`JEmu kim1` starts the KIM-1 (1976), the single-board computer MOS Technology
+built to show off the 6502: 1 KB RAM (5 KB with the expansion option), two
+6530 RRIOTs with the monitor in ROM, six LED digits and a hex keypad. The
+display is multiplexed by the monitor through the 6530 ports, as on the
+board; ST gives an NMI, RS a reset, and the SST switch single-steps programs
+outside the monitor. On power-on the NMI and IRQ vectors point to the
+monitor, so ST and BRK work at once.
+
+Keys: 0-9 and A-F, F1 = AD, F2 = DA, F3 = PC, Enter = GO, + or Space = +,
+Esc = ST, F12 = RS, F9 = SST; the keys on the screen can be clicked.
+*File → Load program* reads MOS paper tape (.ptp), Intel HEX or binary
+files; the monitor then shows the start address and GO runs it.
+*Save memory as paper tape* writes a range.
+
+The ROMs `6530-002.bin` and `6530-003.bin` (© MOS Technology) are not part of
+JEmu; they are at bio.nic.funet.fi/pub/cbm/src/kim-1/ together with the
+source of the monitor. Copy them to `src/main/resources/kim1/` (or choose
+their folder when JEmu asks).
 
 ## MOS 6502 / 6510
 
