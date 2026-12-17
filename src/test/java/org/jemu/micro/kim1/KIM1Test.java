@@ -170,4 +170,31 @@ public class KIM1Test {
         assertEquals(0x0200, blocks.get(0).address());
         assertEquals(3, blocks.get(0).data().length);
     }
+
+    /** The example HELLO 6502 scrolls its message: H E L L O 0 (O) 6 5 0 2. */
+    @Test
+    public void helloExampleScrolls() throws IOException {
+        byte[] tape;
+        try (InputStream in = KIM1Test.class.getResourceAsStream("/kim1-examples/hello6502.ptp")) {
+            assertTrue(in != null, "example missing");
+            tape = in.readAllBytes();
+        }
+        List<KIM1Program.Block> blocks = KIM1Program.parse(tape, 0x0200);
+        assertEquals(0x0200, blocks.get(0).address());
+        KIM1 kim = kim();
+        KIM1Program.load(kim, blocks);
+        kim.poke(0xFA, 0x00);
+        kim.poke(0xFB, 0x02);
+        key(kim, Key.GO);
+        // the message moves one digit about every 0.27 s; collect what the left digit shows
+        StringBuilder left = new StringBuilder();
+        for (int i = 0; i < 14; i++) {
+            kim.run(270_000);
+            left.append(KIM1.segmentsToChar(kim.getSegments(0)));
+        }
+        assertTrue(left.toString().contains("650"), "left digit showed " + left);
+        assertTrue(kim.getCpu().getPC() >= 0x0200 && kim.getCpu().getPC() < 0x0246);
+        key(kim, Key.ST);
+        assertTrue(kim.getCpu().getPC() >= 0x1800, "ST returns to the monitor");
+    }
 }

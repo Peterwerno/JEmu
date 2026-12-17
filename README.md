@@ -81,7 +81,9 @@ Keys: 0-9 and A-F, F1 = AD, F2 = DA, F3 = PC, Enter = GO, + or Space = +,
 Esc = ST, F12 = RS, F9 = SST; the keys on the screen can be clicked.
 *File → Load program* reads MOS paper tape (.ptp), Intel HEX or binary
 files; the monitor then shows the start address and GO runs it.
-*Save memory as paper tape* writes a range.
+*Save memory as paper tape* writes a range. *Examples → HELLO 6502* loads
+and starts a scrolling message that drives the display itself
+(`src/main/resources/kim1-examples/`, source in `hello6502.asm`).
 
 The ROMs `6530-002.bin` and `6530-003.bin` (© MOS Technology) are not part of
 JEmu; they are at bio.nic.funet.fi/pub/cbm/src/kim-1/ together with the

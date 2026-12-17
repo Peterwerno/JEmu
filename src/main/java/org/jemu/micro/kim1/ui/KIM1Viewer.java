@@ -100,6 +100,8 @@ public class KIM1Viewer {
     private volatile boolean paused;
     private volatile boolean fullSpeed;
     private volatile boolean closed;
+    /** The program loaded last, for the status line. */
+    private volatile String programName = "";
 
     public KIM1Viewer(byte[] rom002, byte[] rom003) {
         kim = new KIM1(rom002, rom003);
@@ -156,6 +158,18 @@ public class KIM1Viewer {
         file.add(close);
         bar.add(file);
 
+        JMenu examples = new JMenu("Examples");
+        for (String[] ex : EXAMPLES) {
+            JMenuItem item = new JMenuItem(ex[1]);
+            item.addActionListener(e -> runExample(ex[0], ex[1]));
+            examples.add(item);
+        }
+        examples.addSeparator();
+        JMenuItem typeIn = new JMenuItem("Type one in yourself...");
+        typeIn.addActionListener(e -> showHelp());
+        examples.add(typeIn);
+        bar.add(examples);
+
         JMenu machine = new JMenu("Machine");
         JMenuItem rs = new JMenuItem("RS (reset)");
         rs.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_F12, 0));
@@ -203,7 +217,14 @@ public class KIM1Viewer {
 
         JMenu help = new JMenu("Help");
         JMenuItem keys = new JMenuItem("Using the KIM-1");
-        keys.addActionListener(e -> JOptionPane.showMessageDialog(frame,
+        keys.addActionListener(e -> showHelp());
+        help.add(keys);
+        bar.add(help);
+        return bar;
+    }
+
+    private void showHelp() {
+        JOptionPane.showMessageDialog(frame,
                 "The monitor shows an address (4 digits) and the byte stored there.\n\n"
                 + "  AD, then 4 hex digits    choose the address\n"
                 + "  DA, then 2 hex digits    change the byte\n"
@@ -216,11 +237,10 @@ public class KIM1Viewer {
                 + "PC keys: 0-9 and A-F, F1 = AD, F2 = DA, F3 = PC, Enter = GO,\n"
                 + "+ or Space = +, Esc = ST, F12 = RS, F9 = SST, F5 = pause.\n\n"
                 + "Try it: AD 0200, DA A9 + 42 + 85 + 10 + 00 (BRK), AD 0200, GO -\n"
-                + "the program stores 42 in 0010 and returns to the monitor (AD 0010 shows it).",
-                "Using the KIM-1", JOptionPane.INFORMATION_MESSAGE));
-        help.add(keys);
-        bar.add(help);
-        return bar;
+                + "the program stores 42 in 0010 and returns to the monitor (AD 0010 shows it).\n\n"
+                + "Ready-made programs are in the Examples menu; File > Load program\n"
+                + "loads paper tapes (.ptp), Intel HEX and binaries.",
+                "Using the KIM-1", JOptionPane.INFORMATION_MESSAGE);
     }
 
     private void setFullSpeed(boolean full) {
@@ -244,6 +264,37 @@ public class KIM1Viewer {
     // ------------------------------------------------------------------
     // programs
     // ------------------------------------------------------------------
+
+    /** Example programs in the class path: resource, menu text. */
+    private static final String[][] EXAMPLES = {
+        {"/kim1-examples/hello6502.ptp", "HELLO 6502 - a scrolling message"},
+    };
+
+    /** Loads an example, resets and presses GO; ST (Esc) stops it. */
+    private void runExample(String resource, String title) {
+        try (InputStream in = KIM1Viewer.class.getResourceAsStream(resource)) {
+            if (in == null) {
+                throw new IOException(resource + " not found");
+            }
+            List<KIM1Program.Block> blocks = KIM1Program.parse(in.readAllBytes(), 0x0200);
+            synchronized (kim) {
+                kim.releaseAll();
+                kim.reset();
+                int start = KIM1Program.load(kim, blocks);
+                kim.poke(0xFA, start & 0xFF);
+                kim.poke(0xFB, start >> 8);
+            }
+            paused = false;
+            // give the monitor a moment after the reset, then GO - as on the real board
+            Timer t = new Timer(150, e -> tap(Key.GO));
+            t.setRepeats(false);
+            t.start();
+            programName = title.replaceFirst(" - .*", "");
+        } catch (IOException | RuntimeException ex) {
+            JOptionPane.showMessageDialog(frame, "Cannot load the example:\n" + ex.getMessage(),
+                    "Examples", JOptionPane.ERROR_MESSAGE);
+        }
+    }
 
     private void loadProgram() {
         JFileChooser chooser = new JFileChooser(prefs.get(PREF_DIR, System.getProperty("user.home")));
@@ -272,7 +323,7 @@ public class KIM1Viewer {
                 kim.poke(0xFA, start & 0xFF);
                 kim.poke(0xFB, start >> 8);
             }
-            status.setText("Loaded " + f.getName());
+            programName = f.getName();
         } catch (IOException | RuntimeException ex) {
             JOptionPane.showMessageDialog(frame, "Cannot load " + f.getName() + ":\n" + ex.getMessage(),
                     "Load program", JOptionPane.ERROR_MESSAGE);
@@ -357,11 +408,13 @@ public class KIM1Viewer {
         synchronized (kim) {
             pc = kim.getCpu().getPC();
         }
-        status.setText(String.format("%s RAM - PC %04X%s%s%s",
+        boolean monitor = (pc & 0x1C00) == 0x1C00 || (pc & 0x1C00) == 0x1800;
+        status.setText(String.format("%s RAM - PC %04X%s%s%s%s",
                 kim.isExpandedRam() ? "5 KB" : "1 KB", pc,
-                (pc & 0x1C00) == 0x1C00 || (pc & 0x1C00) == 0x1800 ? " (monitor)" : "",
+                monitor ? " (monitor)" : "",
                 kim.isSingleStep() ? " - SST" : "",
-                paused ? " - paused (F5)" : fullSpeed ? " - full speed" : ""));
+                paused ? " - paused (F5)" : fullSpeed ? " - full speed" : "",
+                programName.isEmpty() ? "" : " - " + programName + (monitor ? "" : " (Esc = ST stops it)")));
     }
 
     // ------------------------------------------------------------------
