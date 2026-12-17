@@ -158,6 +158,12 @@ public class BusicomViewer {
     }
 
     private JMenuBar menu() {
+        JMenu file = new JMenu("File");
+        JMenuItem close = new JMenuItem("Close");
+        close.setAccelerator(javax.swing.KeyStroke.getKeyStroke(KeyEvent.VK_W,
+                Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx()));
+        close.addActionListener(e -> this.frame.dispose());
+        file.add(close);
         JMenu paper = new JMenu("Paper");
         JMenuItem copy = new JMenuItem("Copy text");
         copy.addActionListener(e -> Toolkit.getDefaultToolkit().getSystemClipboard()
@@ -222,6 +228,7 @@ public class BusicomViewer {
                 "Busicom 141-PF", JOptionPane.INFORMATION_MESSAGE));
         help.add(about);
         JMenuBar bar = new JMenuBar();
+        bar.add(file);
         bar.add(paper);
         bar.add(program);
         bar.add(debug);

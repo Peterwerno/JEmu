@@ -214,6 +214,13 @@ public class UC2000Viewer {
     }
 
     private JMenuBar menu() {
+        JMenu file = new JMenu("File");
+        JMenuItem close = new JMenuItem("Close");
+        close.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_W,
+                java.awt.Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx()));
+        close.addActionListener(e -> this.frame.dispose());
+        file.add(close);
+
         JMenu apps = new JMenu("Application");
         for (String[] app : BUILTIN_APPS) {
             if (app == null) {
@@ -262,6 +269,7 @@ public class UC2000Viewer {
         debug.add(pauseItem);
 
         JMenuBar bar = new JMenuBar();
+        bar.add(file);
         bar.add(apps);
         bar.add(display);
         bar.add(debug);
