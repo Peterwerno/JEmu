@@ -65,6 +65,8 @@ public class ZX81Test {
                 keys.add(new Key[] {Key.SHIFT, Key.P});
             } else if (ch == '\n') {
                 keys.add(new Key[] {Key.ENTER});
+            } else if (ch == ',') {
+                keys.add(new Key[] {Key.SHIFT, Key.DOT});
             } else if (ch == ' ') {
                 keys.add(new Key[] {Key.SPACE});
             } else if (Character.isDigit(ch)) {
@@ -161,6 +163,29 @@ public class ZX81Test {
         type(zx, "R\n");                 // RUN: endless loop in FAST mode
         zx.run(ZX81.CLOCK);
         assertTrue(zx.hasNoSignal());
+    }
+
+    @Test
+    public void plottedPointIsAClean4x4Block() throws IOException {
+        ZX81 zx = booted();
+        type(zx, "Q10,20\n");            // PLOT 10,20
+        int[] px = new int[ZX81.SCREEN_WIDTH * ZX81.SCREEN_HEIGHT];
+        zx.getScreen(px);
+        // the text area starts at (32, 24); PLOT x,y is 4x4 pixels at
+        // column x, counted from the bottom of the 44 rows
+        int left = 32 + 10 * 4;
+        int top = 24 + (43 - 20) * 4;
+        int black = 0;
+        for (int y = 0; y < ZX81.SCREEN_HEIGHT - 40; y++) {
+            for (int x = 0; x < ZX81.SCREEN_WIDTH; x++) {
+                if (px[y * ZX81.SCREEN_WIDTH + x] == ZX81.BLACK) {
+                    black++;
+                    assertTrue(x >= left && x < left + 4 && y >= top && y < top + 4,
+                            "black pixel outside the block at " + x + "," + y);
+                }
+            }
+        }
+        assertEquals(16, black);
     }
 
     @Test

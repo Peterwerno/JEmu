@@ -61,7 +61,7 @@ public class ZX81 implements Z80Bus {
     public static final int SCREEN_HEIGHT = 240;
     /** Left and top edge of the visible part in the raster. */
     static final int SCREEN_LEFT = 32;
-    static final int SCREEN_TOP = 33;
+    static final int SCREEN_TOP = 32;
     /**
      * Horizontal position of the picture: T-states after the INT acknowledge
      * that are shown at the left edge of the raster (centres the text).
@@ -101,6 +101,12 @@ public class ZX81 implements Z80Bus {
     // ULA state
     private boolean nmiEnabled;
     private boolean vsync;
+    /**
+     * Vertical sync change requested by IN/OUT in the current instruction
+     * (0 none, 1 on, 2 off). The I/O happens at the end of the instruction,
+     * so a horizontal sync during the instruction comes first.
+     */
+    private int vsyncRequest;
     private int lineCounter;
     private int hcount;
     private int rasterY;
@@ -184,6 +190,14 @@ public class ZX81 implements Z80Bus {
             hsync();
         }
         hcount = end % LINE_TSTATES;
+        if (vsyncRequest != 0) {
+            if (vsyncRequest == 1) {
+                startVsync();
+            } else {
+                vsync = false;
+            }
+            vsyncRequest = 0;
+        }
         if (cpu.getTStates() - lastFrameTStates > 3L * FRAME_TSTATES && !noSignal) {
             // no vertical sync for a while: FAST mode, the TV shows no picture
             synchronized (screen) {
@@ -286,7 +300,7 @@ public class ZX81 implements Z80Bus {
 
     private void drawByte(int pattern) {
         int x = ((hcount - RASTER_X_START + LINE_TSTATES) % LINE_TSTATES) * 2;
-        if (vsync || x + 8 > RASTER_WIDTH) {
+        if (vsync || x + 8 > RASTER_WIDTH || rasterY >= RASTER_HEIGHT) {
             return;
         }
         int offset = rasterY * RASTER_WIDTH + x;
@@ -301,7 +315,7 @@ public class ZX81 implements Z80Bus {
             return 0xFF;
         }
         if (!nmiEnabled) {
-            startVsync();
+            vsyncRequest = 1;         // takes effect at the end of the instruction
         }
         int keys = 0;
         int rows = ~port >> 8;
@@ -326,7 +340,7 @@ public class ZX81 implements Z80Bus {
         if ((port & 2) == 0) {
             nmiEnabled = false;       // OUT (FD): NMI generator off
         }
-        vsync = false;                // every OUT ends the vertical sync
+        vsyncRequest = 2;             // every OUT ends the vertical sync
     }
 
     @Override
