@@ -1,0 +1,562 @@
+/*
+ * Copyright (C) 2026 peter.
+ *
+ * This library is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation; either
+ * version 2.1 of the License, or (at your option) any later version.
+ *
+ * This library is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public
+ * License along with this library; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston,
+ * MA 02110-1301  USA
+ */
+package org.jemu.micro.c64;
+
+import java.util.Arrays;
+
+import org.jemu.micro.mos6502.M6502Bus;
+import org.jemu.micro.mos6502.MOS6510;
+
+/**
+ * The Commodore 64 (PAL): a 6510 at 985 248 Hz, 64 KB RAM, BASIC, KERNAL
+ * and character ROM, the VIC-II, two CIAs and (later) the SID.
+ * <p>
+ * Every bus cycle of the CPU is one system cycle: the VIC does its part,
+ * the CIAs count, then the CPU reads or writes. When the VIC needs the bus
+ * (bad lines) it pulls BA low and the CPU waits at its next read - writes
+ * go through, as on the real 6510.
+ * <p>
+ * Memory map (PLA): the CPU port bits LORAM, HIRAM and CHAREN select what
+ * is visible at A000-BFFF (BASIC), E000-FFFF (KERNAL) and D000-DFFF (I/O or
+ * character ROM). Writes always go to the RAM below a ROM.
+ */
+public class C64 {
+
+    public static final int CLOCK = 985_248;
+    public static final int CYCLES_PER_FRAME = VIC6569.CYCLES_PER_LINE * VIC6569.LINES;
+
+    // what a 4 KB page shows to the CPU
+    private static final int RAM = 0;
+    private static final int BASIC = 1;
+    private static final int KERNAL = 2;
+    private static final int CHAR = 3;
+    private static final int IO = 4;
+
+    private final byte[] ram = new byte[65536];
+    private final byte[] colorRam = new byte[1024];
+    private final byte[] basic;
+    private final byte[] kernal;
+    private final byte[] chargen;
+
+    private final MOS6510 cpu;
+    private final VIC6569 vic;
+    private final MOS6526 cia1 = new MOS6526();
+    private final MOS6526 cia2 = new MOS6526();
+    private final Keyboard keyboard = new Keyboard();
+
+    private final int[] readMap = new int[16];
+    private int vicBank;
+    private long cycles;
+    private int todCounter;
+    private boolean nmiLine;
+    private boolean restore;
+    private int joystick1 = 0xFF;
+    private int joystick2 = 0xFF;
+    private int lastBus;
+
+    /** One system cycle, for things that need to watch the machine. */
+    public interface CycleListener {
+        void cycle(C64 c64);
+    }
+
+    private CycleListener cycleListener;
+
+    public C64(byte[] basic, byte[] kernal, byte[] chargen) {
+        if (basic.length != 8192 || kernal.length != 8192 || chargen.length != 4096) {
+            throw new IllegalArgumentException("C64 ROMs: BASIC and KERNAL 8192, characters 4096 bytes");
+        }
+        this.basic = basic.clone();
+        this.kernal = kernal.clone();
+        this.chargen = chargen.clone();
+        vic = new VIC6569(new VIC6569.Memory() {
+            @Override
+            public int vicRead(int address) {
+                return C64.this.vicRead(address);
+            }
+
+            @Override
+            public int colorRam(int index) {
+                return colorRam[index & 0x3FF];
+            }
+        });
+        cpu = new MOS6510(new M6502Bus() {
+            @Override
+            public int read(int address) {
+                return busRead(address);
+            }
+
+            @Override
+            public void write(int address, int value) {
+                busWrite(address, value);
+            }
+        });
+        cpu.setPortInputs(0xFF);
+        cpu.setPortListener((value, direction) -> updateMap());
+        cia1.setPins(keyboard);
+        cia2.setPins(new MOS6526.Pins() {
+            @Override
+            public void outputChanged(MOS6526 chip, int port) {
+                if (port == 0) {
+                    vicBank = (~chip.getPortAOutput()) & 3;
+                }
+            }
+        });
+        powerOn();
+    }
+
+    /** Power on: RAM in the typical pattern of the real machine, reset. */
+    public final void powerOn() {
+        for (int i = 0; i < ram.length; i++) {
+            ram[i] = (byte) ((i & 0x40) != 0 ? 0xFF : 0x00);
+        }
+        Arrays.fill(colorRam, (byte) 0);
+        reset();
+    }
+
+    /** The reset line: CPU, VIC, CIAs; the RAM stays. */
+    public void reset() {
+        vic.reset();
+        cia1.reset();
+        cia2.reset();
+        vicBank = 0;
+        // the 6510 port: inputs after reset, so the pull-ups select all ROMs
+        cpu.getExternalBus();
+        cpu.setPortInputs(0xFF);
+        resetPort();
+        updateMap();
+        cpu.reset();
+    }
+
+    private void resetPort() {
+        // write direction 0 through the CPU's own bus: port reads as inputs
+        cpu.getBus().write(0, 0);
+    }
+
+    private void updateMap() {
+        int pins = cpu.getPortPins() & 7;
+        boolean loram = (pins & 1) != 0;
+        boolean hiram = (pins & 2) != 0;
+        boolean charen = (pins & 4) != 0;
+        Arrays.fill(readMap, RAM);
+        if (loram && hiram) {
+            readMap[0xA] = BASIC;
+            readMap[0xB] = BASIC;
+        }
+        if (hiram) {
+            readMap[0xE] = KERNAL;
+            readMap[0xF] = KERNAL;
+        }
+        if (loram || hiram) {
+            readMap[0xD] = charen ? IO : CHAR;
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // the bus
+    // ------------------------------------------------------------------
+
+    /** One system cycle: VIC, CIAs, interrupts. */
+    private void clock() {
+        vic.cycle();
+        cia1.tick();
+        cia2.tick();
+        cycles++;
+        if (++todCounter >= CLOCK / 50) {
+            todCounter = 0;
+            cia1.todTick();
+            cia2.todTick();
+        }
+        cpu.setIrqLine(cia1.isIrq() || vic.isIrq());
+        boolean nmi = cia2.isIrq() || restore;
+        if (nmi && !nmiLine) {
+            cpu.nmi();
+        }
+        nmiLine = nmi;
+        if (cycleListener != null) {
+            cycleListener.cycle(this);
+        }
+    }
+
+    private int busRead(int address) {
+        clock();
+        while (!vic.isBa()) {
+            clock();                // the VIC has the bus: the CPU waits
+        }
+        int v = read(address);
+        lastBus = v;
+        return v;
+    }
+
+    private void busWrite(int address, int value) {
+        clock();
+        write(address, value);
+        lastBus = value & 0xFF;
+    }
+
+    /** A CPU read of the address, with the current banking (no cycle). */
+    public int read(int address) {
+        address &= 0xFFFF;
+        switch (readMap[address >> 12]) {
+            case BASIC:
+                return basic[address & 0x1FFF] & 0xFF;
+            case KERNAL:
+                return kernal[address & 0x1FFF] & 0xFF;
+            case CHAR:
+                return chargen[address & 0x0FFF] & 0xFF;
+            case IO:
+                return ioRead(address);
+            default:
+                return ram[address] & 0xFF;
+        }
+    }
+
+    /** A CPU write: RAM, or I/O when it is visible. */
+    public void write(int address, int value) {
+        address &= 0xFFFF;
+        value &= 0xFF;
+        if (readMap[address >> 12] == IO) {
+            ioWrite(address, value);
+        } else {
+            ram[address] = (byte) value;
+        }
+    }
+
+    private int ioRead(int address) {
+        int page = address & 0x0F00;
+        if (page < 0x0400) {
+            return vic.read(address);
+        }
+        if (page < 0x0800) {
+            return sidRead(address & 0x1F);
+        }
+        if (page < 0x0C00) {
+            return (colorRam[address & 0x3FF] & 0x0F) | (lastBus & 0xF0);
+        }
+        if (page == 0x0C00) {
+            return cia1.read(address);
+        }
+        if (page == 0x0D00) {
+            return cia2.read(address);
+        }
+        return lastBus;                       // I/O 1 and 2: nothing there
+    }
+
+    private void ioWrite(int address, int value) {
+        int page = address & 0x0F00;
+        if (page < 0x0400) {
+            vic.write(address, value);
+        } else if (page < 0x0800) {
+            sidWrite(address & 0x1F, value);
+        } else if (page < 0x0C00) {
+            colorRam[address & 0x3FF] = (byte) (value & 0x0F);
+        } else if (page == 0x0C00) {
+            cia1.write(address, value);
+        } else if (page == 0x0D00) {
+            cia2.write(address, value);
+        }
+    }
+
+    // the SID comes later: the registers are write-only, reads give the bus
+    private final int[] sid = new int[32];
+
+    private int sidRead(int r) {
+        switch (r) {
+            case 0x19:
+            case 0x1A:
+                return 0xFF;                  // paddles: nothing connected
+            case 0x1B:
+                return (int) (Math.random() * 256);
+            case 0x1C:
+                return 0;
+            default:
+                return lastBus;
+        }
+    }
+
+    private void sidWrite(int r, int v) {
+        sid[r] = v;
+    }
+
+    /** What the VIC reads at an address of its 16 KB window. */
+    private int vicRead(int address) {
+        address &= 0x3FFF;
+        // the character ROM appears at 1000-1FFF in banks 0 and 2
+        if ((vicBank & 1) == 0 && (address & 0x3000) == 0x1000) {
+            return chargen[address & 0x0FFF] & 0xFF;
+        }
+        return ram[(vicBank << 14) | address] & 0xFF;
+    }
+
+    // ------------------------------------------------------------------
+    // running
+    // ------------------------------------------------------------------
+
+    /** Runs whole instructions for at least the given number of cycles. */
+    public void run(long minCycles) {
+        long end = cycles + minCycles;
+        while (cycles < end) {
+            cpu.runNextOpCode();
+        }
+    }
+
+    /** Runs until the VIC has finished another picture. */
+    public void runFrame() {
+        long frame = vic.getFrames();
+        while (vic.getFrames() == frame) {
+            cpu.runNextOpCode();
+        }
+        feedKeyboardBuffer();
+    }
+
+    // ------------------------------------------------------------------
+    // typing and loading
+    // ------------------------------------------------------------------
+
+    private final StringBuilder typeQueue = new StringBuilder();
+
+    /**
+     * Types text through the KERNAL's keyboard buffer (0277, count in C6),
+     * ten characters at a time whenever the buffer is empty. Newline is
+     * RETURN; letters come out as upper case.
+     */
+    public void type(String text) {
+        synchronized (typeQueue) {
+            typeQueue.append(text);
+        }
+    }
+
+    public boolean isTyping() {
+        synchronized (typeQueue) {
+            return typeQueue.length() > 0 || ram[0xC6] != 0;
+        }
+    }
+
+    private void feedKeyboardBuffer() {
+        synchronized (typeQueue) {
+            if (typeQueue.length() == 0 || ram[0xC6] != 0) {
+                return;
+            }
+            int n = Math.min(Math.min(10, ram[0x0289] & 0xFF), typeQueue.length());
+            for (int i = 0; i < n; i++) {
+                ram[0x0277 + i] = (byte) toPetscii(typeQueue.charAt(i));
+            }
+            typeQueue.delete(0, n);
+            ram[0xC6] = (byte) n;
+        }
+    }
+
+    /** ASCII to PETSCII (upper case / graphics set). */
+    public static int toPetscii(char c) {
+        if (c == '\n' || c == '\r') {
+            return 13;
+        }
+        if (c >= 'a' && c <= 'z') {
+            return c - 'a' + 'A';
+        }
+        if (c == '£') {
+            return 0x5C;
+        }
+        if (c == '^') {
+            return 0x5E;
+        }
+        return c & 0x7F;
+    }
+
+    /**
+     * Puts a .prg file (load address in the first two bytes) into memory as
+     * LOAD"...",8,1 would. For BASIC programs at 0801 the BASIC pointers are
+     * set as after LOAD, so RUN starts them.
+     *
+     * @return the load address
+     */
+    public int loadPrg(byte[] prg) {
+        if (prg.length < 3) {
+            throw new IllegalArgumentException("not a .prg file: too short");
+        }
+        int start = (prg[0] & 0xFF) | ((prg[1] & 0xFF) << 8);
+        int end = Math.min(0x10000, start + prg.length - 2);
+        for (int a = start; a < end; a++) {
+            ram[a] = prg[a - start + 2];
+        }
+        int basicStart = (ram[0x2B] & 0xFF) | ((ram[0x2C] & 0xFF) << 8);
+        if (start == basicStart) {
+            // VARTAB, ARYTAB, STREND: the end of the program
+            for (int zp : new int[]{0x2D, 0x2F, 0x31}) {
+                ram[zp] = (byte) end;
+                ram[zp + 1] = (byte) (end >> 8);
+            }
+        }
+        // the KERNAL's end address of the last LOAD (AE/AF)
+        ram[0xAE] = (byte) end;
+        ram[0xAF] = (byte) (end >> 8);
+        return start;
+    }
+
+    // ------------------------------------------------------------------
+    // keyboard and joysticks
+    // ------------------------------------------------------------------
+
+    /** The keys of the C64 matrix: column (CIA 1 port A) and row (port B). */
+    public enum Key {
+        DEL(0, 0), RETURN(0, 1), CRSR_RIGHT(0, 2), F7(0, 3), F1(0, 4), F3(0, 5), F5(0, 6), CRSR_DOWN(0, 7),
+        K3(1, 0), W(1, 1), A(1, 2), K4(1, 3), Z(1, 4), S(1, 5), E(1, 6), LSHIFT(1, 7),
+        K5(2, 0), R(2, 1), D(2, 2), K6(2, 3), C(2, 4), F(2, 5), T(2, 6), X(2, 7),
+        K7(3, 0), Y(3, 1), G(3, 2), K8(3, 3), B(3, 4), H(3, 5), U(3, 6), V(3, 7),
+        K9(4, 0), I(4, 1), J(4, 2), K0(4, 3), M(4, 4), K(4, 5), O(4, 6), N(4, 7),
+        PLUS(5, 0), P(5, 1), L(5, 2), MINUS(5, 3), PERIOD(5, 4), COLON(5, 5), AT(5, 6), COMMA(5, 7),
+        POUND(6, 0), ASTERISK(6, 1), SEMICOLON(6, 2), HOME(6, 3), RSHIFT(6, 4), EQUALS(6, 5),
+        ARROW_UP(6, 6), SLASH(6, 7),
+        K1(7, 0), ARROW_LEFT(7, 1), CTRL(7, 2), K2(7, 3), SPACE(7, 4), COMMODORE(7, 5), Q(7, 6),
+        RUN_STOP(7, 7);
+
+        final int column;
+        final int row;
+
+        Key(int column, int row) {
+            this.column = column;
+            this.row = row;
+        }
+    }
+
+    /** The key matrix between the two ports of CIA 1, plus the joysticks. */
+    private class Keyboard implements MOS6526.Pins {
+        /** pressed[column] = bit mask of the rows. */
+        final int[] pressed = new int[8];
+
+        @Override
+        public int inputs(MOS6526 chip, int port) {
+            if (port == 1) {
+                // rows: pulled low by a pressed key in a column that is driven low
+                int columns = chip.getPortAOutput() & joystick2;
+                int rows = 0xFF;
+                for (int c = 0; c < 8; c++) {
+                    if ((columns & (1 << c)) == 0) {
+                        rows &= ~pressed[c];
+                    }
+                }
+                return rows & joystick1;
+            }
+            // columns, read back (some programs scan the other way)
+            int rowsOut = chip.getPortBOutput() & joystick1;
+            int columns = 0xFF;
+            for (int c = 0; c < 8; c++) {
+                if ((pressed[c] & ~rowsOut & 0xFF) != 0) {
+                    columns &= ~(1 << c);
+                }
+            }
+            return columns & joystick2;
+        }
+    }
+
+    public void press(Key key) {
+        synchronized (keyboard) {
+            keyboard.pressed[key.column] |= 1 << key.row;
+        }
+    }
+
+    public void release(Key key) {
+        synchronized (keyboard) {
+            keyboard.pressed[key.column] &= ~(1 << key.row);
+        }
+    }
+
+    public void releaseAll() {
+        Arrays.fill(keyboard.pressed, 0);
+        restore = false;
+    }
+
+    /** The RESTORE key: not in the matrix, it pulls /NMI. */
+    public void setRestore(boolean down) {
+        restore = down;
+    }
+
+    /**
+     * Joystick in port 1 or 2: bits 0 up, 1 down, 2 left, 3 right, 4 fire,
+     * 0 = pressed.
+     */
+    public void setJoystick(int port, int bits) {
+        if (port == 1) {
+            joystick1 = bits | 0xE0;
+        } else {
+            joystick2 = bits | 0xE0;
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // access
+    // ------------------------------------------------------------------
+
+    public MOS6510 getCpu() {
+        return cpu;
+    }
+
+    public VIC6569 getVic() {
+        return vic;
+    }
+
+    public MOS6526 getCia1() {
+        return cia1;
+    }
+
+    public MOS6526 getCia2() {
+        return cia2;
+    }
+
+    public long getCycles() {
+        return cycles;
+    }
+
+    public int peekRam(int address) {
+        return ram[address & 0xFFFF] & 0xFF;
+    }
+
+    public void pokeRam(int address, int value) {
+        ram[address & 0xFFFF] = (byte) value;
+    }
+
+    public void setCycleListener(CycleListener listener) {
+        this.cycleListener = listener;
+    }
+
+    /** The text on the screen at 0400 (screen codes to ASCII), for tests. */
+    public String getScreenText() {
+        int base = (read(0x0288) & 0xFF) << 8;   // HIBASE: where the KERNAL keeps the screen
+        StringBuilder sb = new StringBuilder();
+        for (int row = 0; row < 25; row++) {
+            for (int col = 0; col < 40; col++) {
+                int c = ram[base + row * 40 + col] & 0x7F;
+                char ch;
+                if (c == 0) {
+                    ch = '@';
+                } else if (c < 27) {
+                    ch = (char) ('A' + c - 1);
+                } else if (c < 32) {
+                    ch = "[£]^<".charAt(c - 27);
+                } else if (c < 64) {
+                    ch = (char) c;
+                } else {
+                    ch = '#';
+                }
+                sb.append(ch);
+            }
+            sb.append('\n');
+        }
+        return sb.toString();
+    }
+}

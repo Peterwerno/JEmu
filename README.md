@@ -15,7 +15,7 @@ mvn exec:java               # start the Seiko UC-2000 emulator (needs UC2000.rom
 
 In NetBeans (or any other IDE with Maven support) simply open the folder
 containing `pom.xml` as a project; *Run Project* starts `org.jemu.JEmu`, a window to choose the
-emulator (Seiko UC-2000, Busicom 141-PF, Sinclair ZX81, KIM-1, CP/M machine). It
+emulator (Seiko UC-2000, Busicom 141-PF, Sinclair ZX81, KIM-1, Commodore 64, CP/M machine). It
 remembers the last choice. An argument starts an emulator directly, e.g.
 `java -cp target/classes org.jemu.JEmu uc2000` (`--list` shows all); in NetBeans put the id into
 *Project Properties → Run → Arguments*.
@@ -29,6 +29,7 @@ Packages:
 | `org.jemu.micro.z80` | Zilog Z80 (complete, passes ZEXALL), debugger |
 | `org.jemu.micro.mos6502` | MOS 6502 and 6510 (complete, cycle exact, passes Klaus Dormann's and Tom Harte's tests), disassembler |
 | `org.jemu.micro.kim1` | MOS KIM-1: `KIM1`, `MOS6530` (RRIOT), `KIM1Program` (paper tape, Intel HEX), `ui.KIM1Viewer` |
+| `org.jemu.micro.c64` | Commodore 64: `C64` (memory map, bus, keyboard), `VIC6569` (VIC-II, PAL), `MOS6526` (CIA), `ui.C64Viewer` |
 | `org.jemu.micro.zx81` | Sinclair ZX81: `ZX81` (machine with ULA), `ZX81Tape` (cassette), `ui.ZX81Viewer` |
 | `org.jemu.micro.z80.cpm` | CP/M machine: `CpmRunner` (runs .COM console programs), `ui.CpmViewer` (window with terminal) |
 | `org.jemu.micro.i4004` | Intel 4004 with the MCS-4 chips around it (ROMs 4001, RAMs 4002), debugger |
@@ -89,6 +90,27 @@ The ROMs `6530-002.bin` and `6530-003.bin` (© MOS Technology) are not part of
 JEmu; they are at bio.nic.funet.fi/pub/cbm/src/kim-1/ together with the
 source of the monitor. Copy them to `src/main/resources/kim1/` (or choose
 their folder when JEmu asks).
+
+## Commodore 64
+
+`JEmu c64` starts a PAL C64: the 6510 at 985 kHz, the VIC-II emulated cycle by
+cycle (bad lines take the bus from the CPU - 43 cycles each, as on the real
+machine -, raster interrupt, border, all text and bitmap modes), two 6526 CIAs
+with timers, time of day and the keyboard matrix. Sprites and the SID (sound)
+follow.
+
+Type as on the PC keyboard - symbols such as `" $ ( ) + - * / = < > : ;` give
+the same character on the C64. Enter = RETURN, Backspace = DEL, Home = CLR/HOME,
+cursor keys = CRSR, Esc = RUN/STOP, Page Up = RESTORE, F1-F8, Tab = CTRL,
+Alt/Option = Commodore key; a joystick on the numeric keypad (Machine menu).
+*File → Load and run program* loads a `.prg` into a freshly started C64 and
+types RUN (BASIC at 0801) or SYS; *Edit → Paste* types the clipboard, e.g. a
+BASIC listing.
+
+The ROMs (© Commodore) are not part of JEmu: `basic.901226-01.bin`,
+`kernal.901227-03.bin` and `characters.901225-01.bin` from
+bio.nic.funet.fi/pub/cbm/firmware/computers/c64/ go to
+`src/main/resources/c64/` (or choose their folder when JEmu asks).
 
 ## MOS 6502 / 6510
 

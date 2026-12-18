@@ -39,6 +39,7 @@ public class JEmuTest {
         assertTrue(JEmu.find("cpm").isAvailable());
         assertTrue(JEmu.find("zx81").isAvailable());
         assertTrue(JEmu.find("kim1").isAvailable());
+        assertTrue(JEmu.find("c64").isAvailable());
         assertTrue(JEmu.find("busicom").isAvailable());
     }
 
@@ -46,7 +47,8 @@ public class JEmuTest {
     void emulatorsAreFoundByIdOrTitle() {
         assertEquals("uc2000", JEmu.find("UC2000").id());
         assertEquals("busicom", JEmu.find("Busicom 141-PF").id());
-        assertEquals(null, JEmu.find("c64"));
+        assertEquals("c64", JEmu.find("Commodore 64").id());
+        assertEquals(null, JEmu.find("amiga"));
         assertEquals(JEmu.EMULATORS.size(), JEmu.EMULATORS.stream().map(JEmu.Emulator::id).distinct().count());
     }
 }

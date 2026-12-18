@@ -49,7 +49,7 @@ import javax.swing.SwingUtilities;
 /**
  * Start of JEmu: a window to choose the emulator, or directly with an
  * argument ({@code java org.jemu.JEmu uc2000}, {@code busicom},
- * {@code zx81}, {@code kim1}, {@code cpm}); further arguments go to the emulator.
+ * {@code zx81}, {@code kim1}, {@code c64}, {@code cpm}); further arguments go to the emulator.
  * {@code --list} prints the emulators.
  * <p>
  * A new emulator is one more line in {@link #EMULATORS}; entries whose
@@ -89,6 +89,9 @@ public final class JEmu {
         new Emulator("kim1", "MOS KIM-1",
                 "6502 single-board computer (1976) - LED display, hex keypad, monitor in ROM (ROMs not included)",
                 "org.jemu.micro.kim1.ui.KIM1Viewer"),
+        new Emulator("c64", "Commodore 64",
+                "Home computer (1982) - VIC-II, two CIAs, BASIC V2, loads .prg programs (ROMs not included)",
+                "org.jemu.micro.c64.ui.C64Viewer"),
         new Emulator("cpm", "CP/M machine",
                 "Z80 with 64 KB RAM and a terminal - runs CP/M console programs such as ZEXALL",
                 "org.jemu.micro.z80.cpm.ui.CpmViewer"));
