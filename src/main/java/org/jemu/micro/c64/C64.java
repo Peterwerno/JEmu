@@ -58,6 +58,7 @@ public class C64 {
     private final VIC6569 vic;
     private final MOS6526 cia1 = new MOS6526();
     private final MOS6526 cia2 = new MOS6526();
+    private final SID6581 sid = new SID6581(CLOCK);
     private final Keyboard keyboard = new Keyboard();
 
     private final int[] readMap = new int[16];
@@ -134,6 +135,7 @@ public class C64 {
         vic.reset();
         cia1.reset();
         cia2.reset();
+        sid.reset();
         vicBank = 0;
         // the 6510 port: inputs after reset, so the pull-ups select all ROMs
         cpu.getExternalBus();
@@ -176,6 +178,7 @@ public class C64 {
         vic.cycle();
         cia1.tick();
         cia2.tick();
+        sid.tick();
         cycles++;
         if (++todCounter >= CLOCK / 50) {
             todCounter = 0;
@@ -243,7 +246,7 @@ public class C64 {
             return vic.read(address);
         }
         if (page < 0x0800) {
-            return sidRead(address & 0x1F);
+            return sid.read(address);
         }
         if (page < 0x0C00) {
             return (colorRam[address & 0x3FF] & 0x0F) | (lastBus & 0xF0);
@@ -262,7 +265,7 @@ public class C64 {
         if (page < 0x0400) {
             vic.write(address, value);
         } else if (page < 0x0800) {
-            sidWrite(address & 0x1F, value);
+            sid.write(address, value);
         } else if (page < 0x0C00) {
             colorRam[address & 0x3FF] = (byte) (value & 0x0F);
         } else if (page == 0x0C00) {
@@ -270,27 +273,6 @@ public class C64 {
         } else if (page == 0x0D00) {
             cia2.write(address, value);
         }
-    }
-
-    // the SID comes later: the registers are write-only, reads give the bus
-    private final int[] sid = new int[32];
-
-    private int sidRead(int r) {
-        switch (r) {
-            case 0x19:
-            case 0x1A:
-                return 0xFF;                  // paddles: nothing connected
-            case 0x1B:
-                return (int) (Math.random() * 256);
-            case 0x1C:
-                return 0;
-            default:
-                return lastBus;
-        }
-    }
-
-    private void sidWrite(int r, int v) {
-        sid[r] = v;
     }
 
     /** What the VIC reads at an address of its 16 KB window. */
@@ -516,6 +498,10 @@ public class C64 {
 
     public MOS6526 getCia2() {
         return cia2;
+    }
+
+    public SID6581 getSid() {
+        return sid;
     }
 
     public long getCycles() {

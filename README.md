@@ -29,7 +29,7 @@ Packages:
 | `org.jemu.micro.z80` | Zilog Z80 (complete, passes ZEXALL), debugger |
 | `org.jemu.micro.mos6502` | MOS 6502 and 6510 (complete, cycle exact, passes Klaus Dormann's and Tom Harte's tests), disassembler |
 | `org.jemu.micro.kim1` | MOS KIM-1: `KIM1`, `MOS6530` (RRIOT), `KIM1Program` (paper tape, Intel HEX), `ui.KIM1Viewer` |
-| `org.jemu.micro.c64` | Commodore 64: `C64` (memory map, bus, keyboard), `VIC6569` (VIC-II, PAL), `MOS6526` (CIA), `ui.C64Viewer` |
+| `org.jemu.micro.c64` | Commodore 64: `C64` (memory map, bus, keyboard), `VIC6569` (VIC-II, PAL), `MOS6526` (CIA), `SID6581` (sound), `ui.C64Viewer` |
 | `org.jemu.micro.zx81` | Sinclair ZX81: `ZX81` (machine with ULA), `ZX81Tape` (cassette), `ui.ZX81Viewer` |
 | `org.jemu.micro.z80.cpm` | CP/M machine: `CpmRunner` (runs .COM console programs), `ui.CpmViewer` (window with terminal) |
 | `org.jemu.micro.i4004` | Intel 4004 with the MCS-4 chips around it (ROMs 4001, RAMs 4002), debugger |
@@ -97,8 +97,11 @@ their folder when JEmu asks).
 cycle (bad lines take the bus from the CPU - 43 cycles each, as on the real
 machine -, raster interrupt, border, all text and bitmap modes, all eight sprites with
 expansion, multicolour, priority and collisions - their DMA costs the CPU its
-cycles too), two 6526 CIAs with timers, time of day and the keyboard matrix.
-The SID (sound) follows.
+cycles too), two 6526 CIAs with timers, time of day and the keyboard matrix,
+and the 6581 SID: three voices with triangle, sawtooth, pulse and noise, ring
+modulation and sync, ADSR envelopes with the chip's rate table, the filter
+(low, band and high pass with resonance) and the volume - played through
+Java Sound (Machine → Sound switches it off).
 
 Type as on the PC keyboard - symbols such as `" $ ( ) + - * / = < > : ;` give
 the same character on the C64. Enter = RETURN, Backspace = DEL, Home = CLR/HOME,

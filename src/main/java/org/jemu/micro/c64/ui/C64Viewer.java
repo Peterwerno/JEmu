@@ -40,8 +40,12 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.prefs.Preferences;
 
+import javax.sound.sampled.AudioFormat;
+import javax.sound.sampled.AudioSystem;
+import javax.sound.sampled.SourceDataLine;
 import javax.swing.BorderFactory;
 import javax.swing.ButtonGroup;
+import javax.swing.JCheckBoxMenuItem;
 import javax.swing.JComponent;
 import javax.swing.JFileChooser;
 import javax.swing.JFrame;
@@ -58,6 +62,7 @@ import javax.swing.filechooser.FileNameExtensionFilter;
 
 import org.jemu.micro.c64.C64;
 import org.jemu.micro.c64.C64.Key;
+import org.jemu.micro.c64.SID6581;
 import org.jemu.micro.c64.VIC6569;
 
 /**
@@ -76,6 +81,7 @@ public class C64Viewer {
     private static final String PREF_DIR = "c64Directory";
     private static final String PREF_FULL = "c64FullSpeed";
     private static final String PREF_JOY = "c64Joystick";
+    private static final String PREF_SOUND = "c64Sound";
 
     private final Preferences prefs = Preferences.userNodeForPackage(C64Viewer.class);
     private final JFrame frame = new JFrame("JEmu - Commodore 64");
@@ -99,12 +105,17 @@ public class C64Viewer {
     private int joystickBits = 0x1F;
     private long shownFrame = -1;
     private volatile String programName = "";
+    private volatile boolean soundOn;
+    private SourceDataLine audio;
+    private final short[] samples = new short[8192];
+    private final byte[] audioBytes = new byte[2 * 8192];
 
     public C64Viewer(byte[][] roms) {
         this.roms = roms;
         c64 = new C64(roms[0], roms[1], roms[2]);
         fullSpeed = prefs.getBoolean(PREF_FULL, false);
         joystickPort = prefs.getInt(PREF_JOY, 0);
+        soundOn = prefs.getBoolean(PREF_SOUND, true);
 
         frame.setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
         frame.setJMenuBar(createMenu());
@@ -177,6 +188,12 @@ public class C64Viewer {
         speed.add(full);
         machine.add(real);
         machine.add(full);
+        JCheckBoxMenuItem sound = new JCheckBoxMenuItem("Sound", soundOn);
+        sound.addActionListener(e -> {
+            soundOn = sound.isSelected();
+            prefs.putBoolean(PREF_SOUND, soundOn);
+        });
+        machine.add(sound);
         machine.addSeparator();
         ButtonGroup joy = new ButtonGroup();
         String[] joyNames = {"No joystick", "Joystick in port 1 (numeric keypad)", "Joystick in port 2 (numeric keypad)"};
@@ -272,8 +289,40 @@ public class C64Viewer {
         }
     }
 
+    /** Java Sound: 16-bit mono, about 0.2 s of buffer. Without a sound device JEmu stays silent. */
+    private void openAudio() {
+        try {
+            AudioFormat format = new AudioFormat(SID6581.SAMPLE_RATE, 16, 1, true, false);
+            SourceDataLine line = AudioSystem.getSourceDataLine(format);
+            line.open(format, SID6581.SAMPLE_RATE * 2 / 5);
+            line.start();
+            audio = line;
+        } catch (Exception | LinkageError ex) {
+            audio = null;
+        }
+    }
+
+    /** Passes the samples of the last frame to the sound card, without ever blocking. */
+    private void playAudio(C64 m) {
+        int n = m.getSid().readSamples(samples, samples.length);
+        SourceDataLine line = audio;
+        if (line == null || !soundOn || fullSpeed || n == 0) {
+            return;
+        }
+        for (int i = 0; i < n; i++) {
+            audioBytes[2 * i] = (byte) samples[i];
+            audioBytes[2 * i + 1] = (byte) (samples[i] >> 8);
+        }
+        // keep the delay short: what does not fit is dropped
+        int bytes = Math.min(2 * n, line.available() & ~1);
+        if (bytes > 0) {
+            line.write(audioBytes, 0, bytes);
+        }
+    }
+
     /** The emulation thread: 50 frames per second (or as fast as possible). */
     private void work() {
+        openAudio();
         long next = System.nanoTime();
         long frameNanos = 1_000_000_000L * C64.CYCLES_PER_FRAME / C64.CLOCK;
         while (!closed) {
@@ -292,6 +341,7 @@ public class C64Viewer {
                     }
                 }
             }
+            playAudio(m);
             if (turbo) {
                 next = System.nanoTime();
                 Thread.yield();
@@ -487,6 +537,11 @@ public class C64Viewer {
 
     private void close() {
         closed = true;
+        SourceDataLine line = audio;
+        if (line != null) {
+            line.stop();
+            line.close();
+        }
         repaintTimer.stop();
         KeyboardFocusManager.getCurrentKeyboardFocusManager().removeKeyEventDispatcher(keyDispatcher);
     }
