@@ -64,6 +64,10 @@ import org.jemu.micro.c64.C64;
 import org.jemu.micro.c64.C64.Key;
 import org.jemu.micro.c64.D64;
 import org.jemu.micro.c64.SID6581;
+import org.jemu.micro.mos6502.M6502Debugger;
+import org.jemu.micro.mos6502.M6502Symbols;
+import org.jemu.micro.mos6502.MOS6502;
+import org.jemu.micro.mos6502.ui.M6502DebuggerWindow;
 import org.jemu.micro.c64.VIC6569;
 
 /**
@@ -296,6 +300,23 @@ public class C64Viewer {
         machine.add(joystick);
         bar.add(machine);
 
+        JMenu debug = new JMenu("Debug");
+        JMenuItem debugger = new JMenuItem("Debugger (code, registers, memory, chips)");
+        debugger.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_D, menuKey));
+        debugger.addActionListener(e -> showDebugger());
+        debug.add(debugger);
+        JMenuItem stop = new JMenuItem("Pause here and show the debugger");
+        stop.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_B, menuKey));
+        stop.addActionListener(e -> {
+            C64 m = c64;
+            synchronized (m) {
+                m.getDebugger().pause();
+            }
+            showDebugger();
+        });
+        debug.add(stop);
+        bar.add(debug);
+
         JMenu help = new JMenu("Help");
         JMenuItem keys = new JMenuItem("Keyboard");
         keys.addActionListener(e -> JOptionPane.showMessageDialog(frame,
@@ -329,6 +350,74 @@ public class C64Viewer {
         prefs.putBoolean(PREF_FULL, full);
     }
 
+    // ------------------------------------------------------------------
+    // debugger
+    // ------------------------------------------------------------------
+
+    private static final M6502Symbols C64_SYMBOLS = M6502Symbols.resource("/mos6502/c64.sym");
+    private M6502DebuggerWindow debuggerWindow;
+
+    private void showDebugger() {
+        if (debuggerWindow == null) {
+            C64 m = c64;
+            debuggerWindow = new M6502DebuggerWindow("JEmu - C64 Debugger (6510)", new M6502DebuggerWindow.Target() {
+                @Override
+                public Object lock() {
+                    return m;
+                }
+
+                @Override
+                public MOS6502 cpu() {
+                    return m.getCpu();
+                }
+
+                @Override
+                public M6502Debugger debugger() {
+                    return m.getDebugger();
+                }
+
+                @Override
+                public int peek(int address) {
+                    return m.peek(address);
+                }
+
+                @Override
+                public void poke(int address, int value) {
+                    m.poke(address, value);
+                }
+
+                @Override
+                public void step() {
+                    m.stepInstruction();
+                }
+
+                @Override
+                public long cycles() {
+                    return m.getCycles();
+                }
+
+                @Override
+                public String state() {
+                    return m.getDebugState();
+                }
+            }, C64_SYMBOLS);
+        }
+        debuggerWindow.setVisible(true);
+        debuggerWindow.toFront();
+    }
+
+    /** A new machine: the debugger follows it (breakpoints start empty). */
+    private void machineChanged() {
+        if (debuggerWindow != null) {
+            boolean visible = debuggerWindow.isVisible();
+            debuggerWindow.dispose();
+            debuggerWindow = null;
+            if (visible) {
+                SwingUtilities.invokeLater(this::showDebugger);
+            }
+        }
+    }
+
     /** Power off and on; the disk stays in the drive. */
     private void powerCycle() {
         C64 m = new C64(roms[0], roms[1], roms[2]);
@@ -336,6 +425,7 @@ public class C64Viewer {
         c64 = m;
         programName = "";
         shownFrame = -1;
+        machineChanged();
     }
 
     private JFileChooser chooser(String description, String... extensions) {
@@ -392,6 +482,7 @@ public class C64Viewer {
         c64 = m;
         programName = name;
         shownFrame = -1;
+        machineChanged();
     }
 
     // ------------------------------------------------------------------
@@ -579,6 +670,11 @@ public class C64Viewer {
                 next = System.nanoTime();
                 continue;
             }
+            if (m.getDebugger().isPaused()) {
+                sleep(20);                          // held by the debugger
+                next = System.nanoTime();
+                continue;
+            }
             boolean turbo = fullSpeed;
             synchronized (m) {
                 m.runFrame();
@@ -644,6 +740,9 @@ public class C64Viewer {
         }
         if (paused) {
             sb.append(" - paused (Cmd/Ctrl+P)");
+        }
+        if (m.getDebugger().isPaused()) {
+            sb.append(" - stopped in the debugger (F5 there runs on)");
         }
         status.setText(sb.toString());
     }
@@ -821,6 +920,9 @@ public class C64Viewer {
 
     private void close() {
         closed = true;
+        if (debuggerWindow != null) {
+            debuggerWindow.dispose();
+        }
         SourceDataLine line = audio;
         if (line != null) {
             line.stop();

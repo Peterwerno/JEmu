@@ -477,6 +477,18 @@ public class MOS6526 {
         return irq;
     }
 
+    public int getIcrMask() {
+        return icrMask;
+    }
+
+    public int getLatchA() {
+        return taLatch;
+    }
+
+    public int getLatchB() {
+        return tbLatch;
+    }
+
     public int getTimerA() {
         return taCounter;
     }

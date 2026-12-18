@@ -68,6 +68,11 @@ import javax.swing.filechooser.FileNameExtensionFilter;
 import org.jemu.micro.kim1.KIM1;
 import org.jemu.micro.kim1.KIM1.Key;
 import org.jemu.micro.kim1.KIM1Program;
+import org.jemu.micro.kim1.MOS6530;
+import org.jemu.micro.mos6502.M6502Debugger;
+import org.jemu.micro.mos6502.M6502Symbols;
+import org.jemu.micro.mos6502.MOS6502;
+import org.jemu.micro.mos6502.ui.M6502DebuggerWindow;
 
 /**
  * Window of the KIM-1: the six LED digits, the keypad with the SST switch,
@@ -214,6 +219,22 @@ public class KIM1Viewer {
         machine.add(real);
         machine.add(full);
         bar.add(machine);
+
+        JMenu debug = new JMenu("Debug");
+        JMenuItem debugger = new JMenuItem("Debugger (code, registers, memory, 6530s)");
+        debugger.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_D, menuKey));
+        debugger.addActionListener(e -> showDebugger());
+        debug.add(debugger);
+        JMenuItem stop = new JMenuItem("Pause here and show the debugger");
+        stop.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_B, menuKey));
+        stop.addActionListener(e -> {
+            synchronized (kim) {
+                kim.getDebugger().pause();
+            }
+            showDebugger();
+        });
+        debug.add(stop);
+        bar.add(debug);
 
         JMenu help = new JMenu("Help");
         JMenuItem keys = new JMenuItem("Using the KIM-1");
@@ -376,6 +397,11 @@ public class KIM1Viewer {
                 next = System.nanoTime();
                 continue;
             }
+            if (kim.getDebugger().isPaused()) {
+                sleep(20);                          // held by the debugger
+                next = System.nanoTime();
+                continue;
+            }
             synchronized (kim) {
                 kim.run(fullSpeed ? 2_000_000 : KIM1.CLOCK / 50);
             }
@@ -414,7 +440,8 @@ public class KIM1Viewer {
                 monitor ? " (monitor)" : "",
                 kim.isSingleStep() ? " - SST" : "",
                 paused ? " - paused (F5)" : fullSpeed ? " - full speed" : "",
-                programName.isEmpty() ? "" : " - " + programName + (monitor ? "" : " (Esc = ST stops it)")));
+                programName.isEmpty() ? "" : " - " + programName + (monitor ? "" : " (Esc = ST stops it)"))
+                + (kim.getDebugger().isPaused() ? " - stopped in the debugger" : ""));
     }
 
     // ------------------------------------------------------------------
@@ -499,8 +526,85 @@ public class KIM1Viewer {
         }
     }
 
+    // ------------------------------------------------------------------
+    // debugger
+    // ------------------------------------------------------------------
+
+    private M6502DebuggerWindow debuggerWindow;
+
+    private void showDebugger() {
+        if (debuggerWindow == null) {
+            debuggerWindow = new M6502DebuggerWindow("JEmu - KIM-1 Debugger (6502)", new M6502DebuggerWindow.Target() {
+                @Override
+                public Object lock() {
+                    return kim;
+                }
+
+                @Override
+                public MOS6502 cpu() {
+                    return kim.getCpu();
+                }
+
+                @Override
+                public M6502Debugger debugger() {
+                    return kim.getDebugger();
+                }
+
+                @Override
+                public int peek(int address) {
+                    return kim.debugPeek(address);
+                }
+
+                @Override
+                public void poke(int address, int value) {
+                    kim.poke(address, value);
+                }
+
+                @Override
+                public void step() {
+                    kim.step();
+                }
+
+                @Override
+                public long cycles() {
+                    return kim.getCpu().getCycles();
+                }
+
+                @Override
+                public String state() {
+                    return kimState();
+                }
+            }, M6502Symbols.resource("/mos6502/kim1.sym"));
+        }
+        debuggerWindow.setVisible(true);
+        debuggerWindow.toFront();
+    }
+
+    private String kimState() {
+        StringBuilder sb = new StringBuilder();
+        sb.append(String.format("Display \"%s\"   SST %s   RAM %s%n", kim.getDisplayText(),
+                kim.isSingleStep() ? "on" : "off", kim.isExpandedRam() ? "5 KB" : "1 KB"));
+        sb.append(String.format("Monitor: address (POINTH/POINTL FB/FA) %02X%02X  input INH/INL %02X%02X%n",
+                kim.debugPeek(0xFB), kim.debugPeek(0xFA), kim.debugPeek(0xF9), kim.debugPeek(0xF8)));
+        sb.append(String.format("Vectors: NMI %02X%02X  RESET %02X%02X  IRQ %02X%02X%n",
+                kim.debugPeek(0x17FB), kim.debugPeek(0x17FA), kim.debugPeek(0x17FD), kim.debugPeek(0x17FC),
+                kim.debugPeek(0x17FF), kim.debugPeek(0x17FE)));
+        MOS6530[] chips = {kim.getRiot002(), kim.getRiot003()};
+        String[] names = {"6530-002 (1740: display, keypad)", "6530-003 (1700: free ports)"};
+        for (int i = 0; i < 2; i++) {
+            MOS6530 r = chips[i];
+            sb.append(String.format("%s%n  port A %02X (dir %02X)  port B %02X (dir %02X)  timer %02X  flag %s%s%n",
+                    names[i], r.getPortA(), r.getPortADirection(), r.getPortB(), r.getPortBDirection(),
+                    r.timer(), r.isFlagSet() ? "set" : "clear", r.isIrq() ? "  IRQ" : ""));
+        }
+        return sb.toString();
+    }
+
     private void close() {
         closed = true;
+        if (debuggerWindow != null) {
+            debuggerWindow.dispose();
+        }
         repaintTimer.stop();
         KeyboardFocusManager.getCurrentKeyboardFocusManager().removeKeyEventDispatcher(keyDispatcher);
     }

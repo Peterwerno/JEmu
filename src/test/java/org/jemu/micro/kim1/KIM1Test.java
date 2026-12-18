@@ -197,4 +197,17 @@ public class KIM1Test {
         key(kim, Key.ST);
         assertTrue(kim.getCpu().getPC() >= 0x1800, "ST returns to the monitor");
     }
+
+    /** The debugger stops the KIM-1 in the monitor's display routine. */
+    @Test
+    public void debuggerBreakpoint() throws IOException {
+        KIM1 kim = kim();
+        kim.getDebugger().toggleBreakpoint(0x1F19);      // SCAND
+        kim.run(100_000);
+        assertTrue(kim.getDebugger().isPaused());
+        assertEquals(0x1F19, kim.getCpu().getPC());
+        assertEquals(0, kim.run(100_000), "nothing runs while paused");
+        kim.step();
+        assertTrue(kim.getCpu().getPC() != 0x1F19);
+    }
 }

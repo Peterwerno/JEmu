@@ -216,6 +216,10 @@ public class VIC6569 {
         return ba;
     }
 
+    public int getRasterCompare() {
+        return rasterCompare;
+    }
+
     public int getRaster() {
         return raster;
     }

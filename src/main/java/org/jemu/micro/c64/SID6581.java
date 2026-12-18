@@ -244,6 +244,25 @@ public class SID6581 {
         return voices[voice].envelope;
     }
 
+    /** One line per voice and one for filter and volume, for the debugger. */
+    public String describe() {
+        StringBuilder sb = new StringBuilder();
+        String[] waves = {"-", "TRI", "SAW", "TRI+SAW", "PUL", "TRI+PUL", "SAW+PUL", "T+S+P", "NOI"};
+        for (int i = 0; i < 3; i++) {
+            Voice v = voices[i];
+            int w = v.control >> 4;
+            sb.append(String.format("  voice %d: freq %04X  pw %03X  %-7s %s%s%s  ADSR %X%X%X%X  envelope %3d%n",
+                    i + 1, v.freq, v.pw, w <= 8 ? waves[w] : "NOI+", (v.control & 1) != 0 ? "gate" : "    ",
+                    (v.control & 2) != 0 ? " sync" : "", (v.control & 4) != 0 ? " ring" : "",
+                    v.attack, v.decay, v.sustain, v.release, v.envelope));
+        }
+        sb.append(String.format("  filter: cutoff %03X resonance %X routing %X  %s%s%s%s  volume %d",
+                filterCutoff, filterResonance, filterRouting,
+                (modeVolume & 0x10) != 0 ? "LP " : "", (modeVolume & 0x20) != 0 ? "BP " : "",
+                (modeVolume & 0x40) != 0 ? "HP " : "", (modeVolume & 0x80) != 0 ? "3OFF " : "", modeVolume & 0x0F));
+        return sb.toString();
+    }
+
     public int peekRegister(int r) {
         return regs[r & 0x1F];
     }

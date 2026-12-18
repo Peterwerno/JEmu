@@ -27,7 +27,7 @@ Packages:
 | `org.jemu.micro` | base interfaces and classes: `CPU`, `Debugger`, `Memory`, `IO`, exceptions |
 | `org.jemu.micro.debug` | generic debugger GUI for every `Debugger` |
 | `org.jemu.micro.z80` | Zilog Z80 (complete, passes ZEXALL), debugger |
-| `org.jemu.micro.mos6502` | MOS 6502 and 6510 (complete, cycle exact, passes Klaus Dormann's and Tom Harte's tests), disassembler |
+| `org.jemu.micro.mos6502` | `M6502Debugger`, `M6502Symbols`, `ui.M6502DebuggerWindow`; MOS 6502 and 6510 (complete, cycle exact, passes Klaus Dormann's and Tom Harte's tests), disassembler |
 | `org.jemu.micro.kim1` | MOS KIM-1: `KIM1`, `MOS6530` (RRIOT), `KIM1Program` (paper tape, Intel HEX), `ui.KIM1Viewer` |
 | `org.jemu.micro.c64` | Commodore 64: `C64` (memory map, bus, keyboard), `VIC6569` (VIC-II, PAL), `MOS6526` (CIA), `SID6581` (sound), `D64` (disk images), `ui.C64Viewer` |
 | `org.jemu.micro.zx81` | Sinclair ZX81: `ZX81` (machine with ULA), `ZX81Tape` (cassette), `ui.ZX81Viewer` |
@@ -128,6 +128,25 @@ The ROMs (© Commodore) are not part of JEmu: `basic.901226-01.bin`,
 `kernal.901227-03.bin` and `characters.901225-01.bin` from
 bio.nic.funet.fi/pub/cbm/firmware/computers/c64/ go to
 `src/main/resources/c64/` (or choose their folder when JEmu asks).
+
+## 6502 debugger
+
+*Debug → Debugger* (Cmd/Ctrl+D) in the C64 and KIM-1 windows opens the
+6502 debugger; *Pause here* (Cmd/Ctrl+B) stops the machine first. It shows
+the disassembly with names from a symbol file (`src/main/resources/mos6502/c64.sym`:
+KERNAL, BASIC, system variables, VIC/SID/CIA registers; `kim1.sym`: the
+monitor's routines and variables), the registers and flags (editable while
+paused), the stack with the return address, a memory dump as the CPU sees it
+(double-click to change a byte) and the state of the chips - for the C64
+raster line and cycle, memory map, VIC modes and addresses, sprites, CIA
+timers and ports, SID voices and filter. Reading for the debugger has no side
+effects (looking at a CIA's interrupt register does not acknowledge it).
+
+F5 run/pause, F7 step, F8 step over (a JSR runs until it returns), Shift+F8
+step out, F4 run to the selected line, F9 or a click in the first column sets
+a breakpoint; the address field takes hex or a name (`CHROUT`, `SCAND`).
+`M6502Debugger` holds breakpoints and stepping; machines ask `check(pc)`
+before every instruction.
 
 ## MOS 6502 / 6510
 

@@ -21,6 +21,7 @@ package org.jemu.micro.c64;
 import java.util.Arrays;
 
 import org.jemu.micro.mos6502.M6502Bus;
+import org.jemu.micro.mos6502.M6502Debugger;
 import org.jemu.micro.mos6502.MOS6510;
 
 /**
@@ -55,6 +56,7 @@ public class C64 {
     private final byte[] chargen;
 
     private final MOS6510 cpu;
+    private final M6502Debugger debugger;
     private final VIC6569 vic;
     private final MOS6526 cia1 = new MOS6526();
     private final MOS6526 cia2 = new MOS6526();
@@ -107,6 +109,7 @@ public class C64 {
                 busWrite(address, value);
             }
         });
+        debugger = new M6502Debugger(cpu);
         cpu.setPortInputs(0xFF);
         cpu.setPortListener((value, direction) -> updateMap());
         cia1.setPins(keyboard);
@@ -293,7 +296,7 @@ public class C64 {
     /** Runs whole instructions for at least the given number of cycles. */
     public void run(long minCycles) {
         long end = cycles + minCycles;
-        while (cycles < end) {
+        while (cycles < end && !debugger.isPaused()) {
             step();
         }
     }
@@ -302,13 +305,34 @@ public class C64 {
     public void runFrame() {
         long frame = vic.getFrames();
         while (vic.getFrames() == frame) {
+            if (debugger.isPaused()) {
+                return;                     // stopped in the debugger
+            }
             step();
         }
         feedKeyboardBuffer();
     }
 
-    /** One instruction - or a LOAD or SAVE on the disk, done at once. */
+    /** One instruction, unless the debugger stops before it. */
     private void step() {
+        if (debugger.check(cpu.getPC())) {
+            return;
+        }
+        execute();
+    }
+
+    /** One instruction, also while the debugger holds the machine (single step). */
+    public void stepInstruction() {
+        execute();
+        feedKeyboardBuffer();
+    }
+
+    public M6502Debugger getDebugger() {
+        return debugger;
+    }
+
+    /** One instruction - or a LOAD or SAVE on the disk, done at once. */
+    private void execute() {
         int pc = cpu.getPC();
         if (disk != null && (pc == KERNAL_LOAD || pc == KERNAL_SAVE) && readMap[0xF] == KERNAL
                 && (ram[0xBA] & 0xFF) == 8) {
@@ -686,6 +710,116 @@ public class C64 {
 
     public long getCycles() {
         return cycles;
+    }
+
+    /**
+     * What the CPU would read at the address - without side effects (no
+     * register is cleared by reading), for the debugger.
+     */
+    public int peek(int address) {
+        address &= 0xFFFF;
+        if (readMap[address >> 12] != IO) {
+            return read(address);
+        }
+        int page = address & 0x0F00;
+        if (page < 0x0400) {
+            return vic.peekRegister(address);
+        }
+        if (page < 0x0800) {
+            return sid.peekRegister(address);
+        }
+        if (page < 0x0C00) {
+            return colorRam[address & 0x3FF] & 0x0F;
+        }
+        if (page == 0x0C00) {
+            return cia1.peek(address);
+        }
+        if (page == 0x0D00) {
+            return cia2.peek(address);
+        }
+        return 0xFF;
+    }
+
+    /** A write as the CPU would do it (I/O included), for the debugger. */
+    public void poke(int address, int value) {
+        write(address, value);
+    }
+
+    /** Which memory the CPU sees in each 4 KB page, e.g. "RAM", "BASIC", "I/O". */
+    public String getMemoryMap() {
+        StringBuilder sb = new StringBuilder();
+        String[] names = {"RAM", "BASIC", "KERNAL", "CHAR", "I/O"};
+        int last = -1;
+        for (int page = 0; page < 16; page++) {
+            if (readMap[page] != last) {
+                if (sb.length() > 0) {
+                    sb.append("  ");
+                }
+                sb.append(String.format("%X000 %s", page, names[readMap[page]]));
+                last = readMap[page];
+            }
+        }
+        return sb.toString();
+    }
+
+    /** The state of the chips as text, for the debugger. */
+    public String getDebugState() {
+        StringBuilder sb = new StringBuilder();
+        sb.append(String.format("Raster line %d, cycle %d, frame %d%n", vic.getRaster(), vic.getCycle(),
+                vic.getFrames()));
+        sb.append(String.format("Memory: %s%n", getMemoryMap()));
+        sb.append(String.format("6510 port $01 = %02X (direction $00 = %02X)%n", cpu.getPort(), cpu.getPortDirection()));
+        int d011 = vic.peekRegister(0x11);
+        int d016 = vic.peekRegister(0x16);
+        int d018 = vic.peekRegister(0x18);
+        int base = vicBank << 14;
+        int mode = ((d011 & 0x60) | (d016 & 0x10)) >> 4;
+        String[] modes = {"text", "multicolour text", "bitmap", "multicolour bitmap", "ECM text",
+            "invalid", "invalid", "invalid"};
+        sb.append(String.format("VIC: bank %d (%04X)  screen %04X  %s %04X  %s%n", vicBank, base,
+                base + ((d018 & 0xF0) << 6), (d011 & 0x20) != 0 ? "bitmap" : "chars",
+                base + ((d011 & 0x20) != 0 ? (d018 & 0x08) << 10 : (d018 & 0x0E) << 10), modes[mode]));
+        sb.append(String.format("     D011=%02X: Y scroll %d, %s rows, screen %s   D016=%02X: X scroll %d, %s columns%n",
+                d011, d011 & 7, (d011 & 8) != 0 ? "25" : "24", (d011 & 0x10) != 0 ? "on" : "off",
+                d016, d016 & 7, (d016 & 8) != 0 ? "40" : "38"));
+        sb.append(String.format("     border %d  background %d %d %d %d  raster IRQ at line %d"
+                + "  IRQ flags %X mask %X%n", vic.peekRegister(0x20) & 15, vic.peekRegister(0x21) & 15,
+                vic.peekRegister(0x22) & 15, vic.peekRegister(0x23) & 15, vic.peekRegister(0x24) & 15,
+                vic.getRasterCompare(), vic.peekRegister(0x19) & 15, vic.peekRegister(0x1A) & 15));
+        int on = vic.peekRegister(0x15);
+        sb.append(String.format("     sprites on %02X  multicolour %02X  behind %02X  X2 %02X  Y2 %02X"
+                + "  collisions S-S %02X S-D %02X%n", on, vic.peekRegister(0x1C), vic.peekRegister(0x1B),
+                vic.peekRegister(0x1D), vic.peekRegister(0x17), vic.peekRegister(0x1E), vic.peekRegister(0x1F)));
+        int vm = base + ((d018 & 0xF0) << 6);
+        for (int n = 0; n < 8; n++) {
+            if ((on & (1 << n)) != 0) {
+                int x = vic.peekRegister(2 * n) | ((vic.peekRegister(0x10) >> n & 1) << 8);
+                int ptr = vicRead((vm + 0x3F8 + n) & 0x3FFF);
+                sb.append(String.format("     sprite %d: X %3d Y %3d colour %2d data %04X%n", n, x,
+                        vic.peekRegister(2 * n + 1), vic.peekRegister(0x27 + n) & 15, base + ptr * 64));
+            }
+        }
+        MOS6526[] cias = {cia1, cia2};
+        for (int i = 0; i < 2; i++) {
+            MOS6526 c = cias[i];
+            sb.append(String.format("CIA %d: timer A %04X/%04X %s  timer B %04X/%04X %s  ICR flags %02X mask %02X%n",
+                    i + 1, c.getTimerA(), c.getLatchA(), (c.peek(0xE) & 1) != 0 ? "run " : "stop",
+                    c.getTimerB(), c.getLatchB(), (c.peek(0xF) & 1) != 0 ? "run " : "stop",
+                    c.peek(0xD) & 0x1F, c.getIcrMask()));
+            sb.append(String.format("       port A %02X (dir %02X)  port B %02X (dir %02X)  TOD %02X:%02X:%02X.%X%n",
+                    c.getPortAOutput(), c.getDdra(), c.getPortBOutput(), c.getDdrb(), c.peek(0xB) & 0x1F,
+                    c.peek(0xA), c.peek(0x9), c.peek(0x8)));
+        }
+        sb.append("SID:\n").append(sid.describe());
+        if (disk != null) {
+            sb.append(String.format("%nDrive 8: \"%s\"", new String(disk.getDiskName(),
+                    java.nio.charset.StandardCharsets.ISO_8859_1)));
+        }
+        return sb.toString();
+    }
+
+    public int getVicBank() {
+        return vicBank;
     }
 
     public int peekRam(int address) {

@@ -1,0 +1,239 @@
+# Commodore 64: KERNAL jump table and entry points, BASIC, system variables,
+# I/O registers. Format: address name [; note]
+0000 D6510 ; 6510 port direction
+0001 R6510 ; 6510 port: LORAM HIRAM CHAREN, cassette
+002B TXTTAB ; start of BASIC text
+002D VARTAB ; start of variables
+002F ARYTAB ; start of arrays
+0031 STREND ; end of arrays
+0039 CURLIN ; current BASIC line
+0090 STATUS ; I/O status (ST)
+0091 STKEY ; STOP key
+0093 VERCK ; load or verify
+009D MSGFLG ; messages: direct mode / errors
+00A0 TIME ; jiffy clock (3 bytes)
+00AE EAL ; end address of LOAD/SAVE
+00B7 FNLEN ; file name length
+00B8 LA ; logical file
+00B9 SA ; secondary address
+00BA FA ; device number
+00BB FNADR ; file name address
+00C1 STAL ; start address of SAVE
+00C3 MEMUSS ; load address
+00C5 LSTX ; last key
+00C6 NDX ; characters in the keyboard buffer
+00C7 RVS ; reverse on
+00CB SFDX ; key pressed
+00CC BLNSW ; cursor blink
+00D1 PNT ; screen line pointer
+00D3 PNTR ; cursor column
+00D6 TBLX ; cursor row
+00F3 USER ; colour line pointer
+0277 KEYD ; keyboard buffer (10 bytes)
+0281 MEMSTR ; start of memory
+0283 MEMSIZ ; top of memory
+0286 COLOR ; text colour
+0288 HIBASE ; screen page
+0289 XMAX ; keyboard buffer size
+028D SHFLAG ; SHIFT/C=/CTRL
+0291 MODE ; case switch allowed
+0300 IERROR ; vector: BASIC error
+0302 IMAIN ; vector: BASIC main loop
+0314 CINV ; vector: IRQ
+0316 CBINV ; vector: BRK
+0318 NMINV ; vector: NMI
+031A IOPEN
+031C ICLOSE
+031E ICHKIN
+0320 ICKOUT
+0322 ICLRCH
+0324 IBASIN
+0326 IBSOUT
+0328 ISTOP
+032A IGETIN
+032C ICLALL
+032E USRCMD
+0330 ILOAD ; vector: LOAD
+0332 ISAVE ; vector: SAVE
+0400 SCREEN ; screen memory (default)
+A000 BASIC ; BASIC ROM: cold/warm start vectors
+A474 READY ; print READY. and wait
+A480 MAIN ; BASIC input loop
+A533 LINKPRG ; relink BASIC lines
+A7AE NEWSTT ; interpreter: next statement
+A871 RUN
+AB1E STROUT ; print string at A/Y
+AD9E FRMEVL ; evaluate expression
+B79E GETBYT ; byte parameter into X
+BDCD LINPRT ; print A/X as number
+E37B WARMST ; BASIC warm start
+E394 COLDST ; BASIC cold start
+E544 CLRSCR ; clear the screen
+E566 HOME ; cursor home
+E5B4 LP2 ; take a key from the buffer
+E716 PRT ; screen editor: print the character in A
+EA31 IRQ ; standard IRQ: clock, cursor, keyboard
+EA81 IRQEND ; restore registers, RTI
+EA87 SCNKEY_ ; scan the keyboard
+F49E LOAD_ ; LOAD (from FFD5)
+F4A5 NLOAD ; LOAD via (0330)
+F5AF LUKING ; print SEARCHING FOR
+F5D2 LODING ; print LOADING / VERIFYING
+F5DD SAVE_ ; SAVE (from FFD8)
+F5ED NSAVE ; SAVE via (0332)
+F68F SAVING ; print SAVING
+FCE2 RESET ; power on / reset
+FE43 NMI_ ; NMI entry
+FE47 NNMI ; NMI via (0318)
+FF48 PULS ; IRQ/BRK entry
+FF81 CINT ; init screen editor
+FF84 IOINIT ; init I/O
+FF87 RAMTAS ; RAM test
+FF8A RESTOR ; restore vectors
+FF8D VECTOR
+FF90 SETMSG
+FF93 SECOND
+FF96 TKSA
+FF99 MEMTOP
+FF9C MEMBOT
+FF9F SCNKEY ; scan keyboard
+FFA2 SETTMO
+FFA5 ACPTR
+FFA8 CIOUT
+FFAB UNTLK
+FFAE UNLSN
+FFB1 LISTEN
+FFB4 TALK
+FFB7 READST ; read status
+FFBA SETLFS ; file, device, SA
+FFBD SETNAM ; file name
+FFC0 OPEN
+FFC3 CLOSE
+FFC6 CHKIN
+FFC9 CHKOUT
+FFCC CLRCHN
+FFCF CHRIN ; input a character
+FFD2 CHROUT ; output the character in A
+FFD5 LOAD
+FFD8 SAVE
+FFDB SETTIM
+FFDE RDTIM
+FFE1 STOP ; STOP key?
+FFE4 GETIN ; get a character
+FFE7 CLALL
+FFEA UDTIM
+FFED SCREEN
+FFF0 PLOT ; cursor position
+FFF3 IOBASE
+FFFA NMIVEC
+FFFC RESVEC
+FFFE IRQVEC
+D000 SP0X
+D001 SP0Y
+D002 SP1X
+D003 SP1Y
+D004 SP2X
+D005 SP2Y
+D006 SP3X
+D007 SP3Y
+D008 SP4X
+D009 SP4Y
+D00A SP5X
+D00B SP5Y
+D00C SP6X
+D00D SP6Y
+D00E SP7X
+D00F SP7Y
+D010 MSIGX ; sprite X bit 8
+D011 SCROLY ; control 1: Y scroll, rows, screen on, bitmap, ECM
+D012 RASTER ; raster line
+D013 LPENX
+D014 LPENY
+D015 SPENA ; sprite enable
+D016 SCROLX ; control 2: X scroll, columns, multicolour
+D017 YXPAND ; sprite Y expansion
+D018 VMCSB ; screen and character memory
+D019 VICIRQ ; interrupt flags
+D01A IRQMSK ; interrupt mask
+D01B SPBGPR ; sprite priority
+D01C SPMC ; sprite multicolour
+D01D XXPAND ; sprite X expansion
+D01E SPSPCL ; sprite-sprite collision
+D01F SPBGCL ; sprite-data collision
+D020 EXTCOL ; border colour
+D021 BGCOL0 ; background
+D022 BGCOL1
+D023 BGCOL2
+D024 BGCOL3
+D025 SPMC0
+D026 SPMC1
+D027 SP0COL
+D028 SP1COL
+D029 SP2COL
+D02A SP3COL
+D02B SP4COL
+D02C SP5COL
+D02D SP6COL
+D02E SP7COL
+D400 FRELO1
+D401 FREHI1
+D402 PWLO1
+D403 PWHI1
+D404 VCREG1 ; waveform, gate
+D405 ATDCY1
+D406 SUREL1
+D407 FRELO2
+D408 FREHI2
+D409 PWLO2
+D40A PWHI2
+D40B VCREG2 ; waveform, gate
+D40C ATDCY2
+D40D SUREL2
+D40E FRELO3
+D40F FREHI3
+D410 PWLO3
+D411 PWHI3
+D412 VCREG3 ; waveform, gate
+D413 ATDCY3
+D414 SUREL3
+D415 CUTLO
+D416 CUTHI
+D417 RESON ; resonance, filter routing
+D418 SIGVOL ; filter mode, volume
+D419 POTX
+D41A POTY
+D41B RANDOM ; OSC3
+D41C ENV3
+D800 COLORAM ; colour RAM
+DC00 CI1PRA ; keyboard columns, joystick 2
+DC01 CI1PRB ; keyboard rows, joystick 1
+DC02 CI1DDRA
+DC03 CI1DDRB
+DC04 CI1TALO
+DC05 CI1TAHI
+DC06 CI1TBLO
+DC07 CI1TBHI
+DC08 CI1TODTEN
+DC09 CI1TODSEC
+DC0A CI1TODMIN
+DC0B CI1TODHRS
+DC0C CI1SDR
+DC0D CI1ICR ; interrupt control (IRQ)
+DC0E CI1CRA
+DC0F CI1CRB
+DD00 CI2PRA ; VIC bank, serial bus
+DD01 CI2PRB
+DD02 CI2DDRA
+DD03 CI2DDRB
+DD04 CI2TALO
+DD05 CI2TAHI
+DD06 CI2TBLO
+DD07 CI2TBHI
+DD08 CI2TODTEN
+DD09 CI2TODSEC
+DD0A CI2TODMIN
+DD0B CI2TODHRS
+DD0C CI2SDR
+DD0D CI2ICR ; interrupt control (NMI)
+DD0E CI2CRA
+DD0F CI2CRB

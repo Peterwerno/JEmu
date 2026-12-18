@@ -21,6 +21,7 @@ package org.jemu.micro.kim1;
 import java.util.Arrays;
 
 import org.jemu.micro.mos6502.M6502Bus;
+import org.jemu.micro.mos6502.M6502Debugger;
 import org.jemu.micro.mos6502.MOS6502;
 
 /**
@@ -70,6 +71,7 @@ public class KIM1 implements M6502Bus {
     static final int PERSISTENCE = 30_000;
 
     private final MOS6502 cpu = new MOS6502(this);
+    private final M6502Debugger debugger = new M6502Debugger(cpu);
     private final MOS6530 riot002;
     private final MOS6530 riot003;
     private final byte[] ram = new byte[0x1400];
@@ -179,13 +181,41 @@ public class KIM1 implements M6502Bus {
         return cycles;
     }
 
-    /** Runs at least the given number of cycles. */
+    /** Runs at least the given number of cycles - or until the debugger stops the machine. */
     public long run(long cycles) {
         long done = 0;
         while (done < cycles) {
+            if (debugger.check(cpu.getPC())) {
+                break;
+            }
             done += step();
         }
         return done;
+    }
+
+    public M6502Debugger getDebugger() {
+        return debugger;
+    }
+
+    /** What the CPU would read - without side effects on the 6530s, for the debugger. */
+    public int debugPeek(int address) {
+        int a = address & 0x1FFF;
+        if (a >= 0x1700 && a < 0x1780) {
+            MOS6530 r = a >= 0x1740 ? riot002 : riot003;
+            switch (a & 0x07) {
+                case 0:
+                    return r.getPortA();
+                case 1:
+                    return r.getPortADirection();
+                case 2:
+                    return r.getPortB();
+                case 3:
+                    return r.getPortBDirection();
+                default:
+                    return (a & 1) == 0 ? r.timer() : (r.isFlagSet() ? 0x80 : 0);
+            }
+        }
+        return read(address);
     }
 
     // ------------------------------------------------------------------
