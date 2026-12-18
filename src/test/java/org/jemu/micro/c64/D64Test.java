@@ -133,4 +133,23 @@ public class D64Test {
         }
         C64Test.frames(c, 30);
     }
+
+    /** The demo disk of the Examples menu: three programs that start without an error. */
+    @Test
+    public void demoDisk() throws IOException {
+        byte[] image;
+        try (java.io.InputStream in = D64Test.class.getResourceAsStream("/c64-examples/jemu-demos.d64")) {
+            assertTrue(in != null, "demo disk missing");
+            image = in.readAllBytes();
+        }
+        D64 d = new D64(image);
+        assertEquals(3, d.directory().size());
+        for (String name : new String[] {"SPRITES", "MUSIK", "JOYSTICK"}) {
+            C64 c = C64Test.boot();
+            c.setDisk(d);
+            type(c, "LOAD\"" + name + "\",8\nRUN\n");
+            C64Test.frames(c, 100);
+            assertFalse(c.getScreenText().contains("ERROR"), name + ":\n" + c.getScreenText());
+        }
+    }
 }

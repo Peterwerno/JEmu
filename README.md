@@ -118,6 +118,9 @@ from the image: `LOAD"$",8` gives the directory, wildcards `*` and `?` work,
 are also *Insert disk*, *Insert new empty disk* and *Eject*. Programs with
 their own fast loaders need a real 1541 and do not work yet.
 *Edit → Paste* types the clipboard, e.g. a BASIC listing.
+*Examples* runs three BASIC programs from a demo disk (`src/main/resources/c64-examples/`,
+listings as `.bas`): SPRITES (eight bouncing sprites), MUSIK (a tune on the SID)
+and JOYSTICK (move a sprite with the joystick in port 2).
 
 The ROMs (© Commodore) are not part of JEmu: `basic.901226-01.bin`,
 `kernal.901227-03.bin` and `characters.901225-01.bin` from

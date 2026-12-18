@@ -203,6 +203,23 @@ public class C64Viewer {
         edit.add(paste);
         bar.add(edit);
 
+        JMenu examples = new JMenu("Examples");
+        for (String[] ex : EXAMPLES) {
+            JMenuItem item = new JMenuItem(ex[1]);
+            item.addActionListener(e -> runExample(ex[0], ex[1]));
+            examples.add(item);
+        }
+        examples.addSeparator();
+        JMenuItem demoDisk = new JMenuItem("Insert the demo disk (LOAD\"$\",8 shows it)");
+        demoDisk.addActionListener(e -> {
+            D64 d = demoDisk();
+            if (d != null && keepDiskChanges()) {
+                setDisk(d, null);
+            }
+        });
+        examples.add(demoDisk);
+        bar.add(examples);
+
         JMenu machine = new JMenu("Machine");
         JMenuItem reset = new JMenuItem("Reset (power off and on)");
         reset.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_F12, 0));
@@ -364,6 +381,48 @@ public class C64Viewer {
         c64 = m;
         programName = name;
         shownFrame = -1;
+    }
+
+    // ------------------------------------------------------------------
+    // examples: BASIC programs on a disk in the class path
+    // ------------------------------------------------------------------
+
+    private static final String DEMO_DISK = "/c64-examples/jemu-demos.d64";
+
+    /** Program on the demo disk, menu text. The listings are next to it as .bas files. */
+    private static final String[][] EXAMPLES = {
+        {"SPRITES", "SPRITES - eight sprites bouncing around"},
+        {"MUSIK", "MUSIK - \"Alle meine Entchen\" on the SID"},
+        {"JOYSTICK", "JOYSTICK - move a sprite with the joystick in port 2"},
+    };
+
+    private D64 demoDisk() {
+        try (InputStream in = C64Viewer.class.getResourceAsStream(DEMO_DISK)) {
+            if (in == null) {
+                throw new IOException(DEMO_DISK + " not found");
+            }
+            return new D64(in.readAllBytes());
+        } catch (IOException | RuntimeException ex) {
+            JOptionPane.showMessageDialog(frame, "Cannot read the demo disk:\n" + ex.getMessage(),
+                    "Examples", JOptionPane.ERROR_MESSAGE);
+            return null;
+        }
+    }
+
+    /** The demo disk into drive 8, a fresh C64, LOAD"NAME",8 and RUN. */
+    private void runExample(String name, String title) {
+        D64 d = demoDisk();
+        if (d == null || !keepDiskChanges()) {
+            return;
+        }
+        setDisk(d, null);
+        if (name.equals("JOYSTICK") && joystickPort == 0) {
+            joystickPort = 2;
+            prefs.putInt(PREF_JOY, 2);
+            frame.setJMenuBar(createMenu());     // show the new choice
+            frame.validate();
+        }
+        bootAnd(m -> m.type("LOAD\"" + name + "\",8\nRUN\n"), title.replaceFirst(" - .*", ""));
     }
 
     // ------------------------------------------------------------------
@@ -563,7 +622,8 @@ public class C64Viewer {
         }
         D64 d = disk;
         if (d != null) {
-            sb.append(" - disk: ").append(diskFile != null ? diskFile.getName() : "new disk");
+            sb.append(" - disk: ").append(diskFile != null ? diskFile.getName()
+                    : new String(d.getDiskName(), java.nio.charset.StandardCharsets.ISO_8859_1).trim());
             if (d.isModified()) {
                 sb.append(" (changed)");
             }
