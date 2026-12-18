@@ -231,9 +231,67 @@ public final class M6502DebuggerWindow extends JFrame {
                 }
             }
         });
+        t.getSelectionModel().addListSelectionListener(e -> {
+            int row = t.getSelectedRow();
+            if (!e.getValueIsAdjusting() && row >= 0 && row < rows.size()) {
+                asmAddress.setText(String.format("%04X", rows.get(row)));
+            }
+        });
         JScrollPane sp = new JScrollPane(t);
-        sp.setBorder(BorderFactory.createTitledBorder("Code (click the first column: breakpoint)"));
-        return sp;
+        JPanel p = new JPanel(new BorderLayout());
+        p.setBorder(BorderFactory.createTitledBorder("Code (click the first column: breakpoint)"));
+        p.add(sp, BorderLayout.CENTER);
+        JPanel asm = new JPanel(new BorderLayout(4, 0));
+        JPanel left = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
+        left.add(new JLabel("Assemble at"));
+        asmAddress.setFont(MONO);
+        left.add(asmAddress);
+        asm.add(left, BorderLayout.WEST);
+        asmField.setFont(MONO);
+        asmField.setToolTipText("e.g. LDA #$01 or JSR CHROUT - Enter writes it and goes to the next address");
+        asmField.addActionListener(e -> assembleLine());
+        asm.add(asmField, BorderLayout.CENTER);
+        asm.setBorder(BorderFactory.createEmptyBorder(3, 0, 2, 0));
+        p.add(asm, BorderLayout.SOUTH);
+        return p;
+    }
+
+    private final JTextField asmAddress = new JTextField(5);
+    private final JTextField asmField = new JTextField();
+
+    /** The line assembler: one instruction at the address, then on to the next. */
+    private void assembleLine() {
+        String text = asmField.getText().strip();
+        if (text.isEmpty()) {
+            return;
+        }
+        int address = parseAddress(asmAddress.getText());
+        if (address < 0) {
+            error("Assemble at: unknown address " + asmAddress.getText());
+            return;
+        }
+        byte[] code;
+        try {
+            code = org.jemu.micro.mos6502.tools.M6502Asm.assembleInstruction(text, address, symbols::address);
+        } catch (IllegalArgumentException ex) {
+            error(ex.getMessage());
+            return;
+        }
+        StringBuilder hex = new StringBuilder();
+        synchronized (target.lock()) {
+            for (int i = 0; i < code.length; i++) {
+                target.poke((address + i) & 0xFFFF, code[i] & 0xFF);
+                hex.append(String.format(" %02X", code[i] & 0xFF));
+            }
+        }
+        int next = (address + code.length) & 0xFFFF;
+        info(String.format("%04X:%s  %s", address, hex, text.toUpperCase(java.util.Locale.ROOT)));
+        followPc.setSelected(false);
+        rows.clear();                   // the instruction lengths may have changed
+        show(address, false);
+        asmAddress.setText(String.format("%04X", next));
+        asmField.setText("");
+        memoryModel.fireTableDataChanged();
     }
 
     private JComponent registers() {
@@ -740,7 +798,17 @@ public final class M6502DebuggerWindow extends JFrame {
                     target.poke(a, v & 0xFF);
                 }
                 info(String.format("%04X = %02X", a, v & 0xFF));
-                codeTable.repaint();
+                if (!rows.isEmpty()) {
+                    int first = rows.get(0);
+                    int top = codeTable.rowAtPoint(codeTable.getVisibleRect().getLocation());
+                    int keep = top >= 0 && top < rows.size() ? rows.get(top) : first;
+                    rebuild(first);
+                    codeModel.fireTableDataChanged();
+                    int keepRow = rows.indexOf(keep);
+                    if (keepRow >= 0) {
+                        codeTable.scrollRectToVisible(codeTable.getCellRect(keepRow, 0, true));
+                    }
+                }
             } catch (NumberFormatException ex) {
                 error("Not a hex number: " + value);
             }

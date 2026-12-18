@@ -72,6 +72,8 @@ import org.jemu.micro.kim1.MOS6530;
 import org.jemu.micro.mos6502.M6502Debugger;
 import org.jemu.micro.mos6502.M6502Symbols;
 import org.jemu.micro.mos6502.MOS6502;
+import org.jemu.micro.mos6502.tools.M6502Asm;
+import org.jemu.micro.mos6502.ui.AsmDialogs;
 import org.jemu.micro.mos6502.ui.M6502DebuggerWindow;
 
 /**
@@ -148,10 +150,15 @@ public class KIM1Viewer {
         JMenuBar bar = new JMenuBar();
 
         JMenu file = new JMenu("File");
-        JMenuItem load = new JMenuItem("Load program (.ptp, .hex, .bin)...");
+        JMenuItem load = new JMenuItem("Load program (.ptp, .hex, .bin or .asm source)...");
         load.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_O, menuKey));
         load.addActionListener(e -> loadProgram());
         file.add(load);
+        JMenuItem again = new JMenuItem("Assemble again and run" + (sourceFile == null ? ""
+                : " (" + sourceFile.getName() + ")"));
+        again.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_R, menuKey));
+        again.addActionListener(e -> assembleAgain());
+        file.add(again);
         JMenuItem save = new JMenuItem("Save memory as paper tape...");
         save.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_S, menuKey));
         save.addActionListener(e -> saveMemory());
@@ -169,6 +176,20 @@ public class KIM1Viewer {
             item.addActionListener(e -> runExample(ex[0], ex[1]));
             examples.add(item);
         }
+        JMenuItem helloSource = new JMenuItem("Save the source of HELLO 6502 (hello6502.asm) to change it...");
+        helloSource.addActionListener(e -> {
+            File f = AsmDialogs.saveResource(frame, "/kim1-examples/hello6502.asm", "hello6502.asm",
+                    new File(prefs.get(PREF_DIR, System.getProperty("user.home"))));
+            if (f != null) {
+                prefs.put(PREF_DIR, f.getAbsoluteFile().getParent());
+                sourceFile = f;
+                frame.setJMenuBar(createMenu());
+                frame.validate();
+                JOptionPane.showMessageDialog(frame, "Saved " + f.getName() + ".\nChange it in any editor, then "
+                        + "File > Assemble again and run (Cmd/Ctrl+R).", "Assembler", JOptionPane.INFORMATION_MESSAGE);
+            }
+        });
+        examples.add(helloSource);
         examples.addSeparator();
         JMenuItem typeIn = new JMenuItem("Type one in yourself...");
         typeIn.addActionListener(e -> showHelp());
@@ -298,29 +319,94 @@ public class KIM1Viewer {
                 throw new IOException(resource + " not found");
             }
             List<KIM1Program.Block> blocks = KIM1Program.parse(in.readAllBytes(), 0x0200);
-            synchronized (kim) {
-                kim.releaseAll();
-                kim.reset();
-                int start = KIM1Program.load(kim, blocks);
-                kim.poke(0xFA, start & 0xFF);
-                kim.poke(0xFB, start >> 8);
-            }
-            paused = false;
-            // give the monitor a moment after the reset, then GO - as on the real board
-            Timer t = new Timer(150, e -> tap(Key.GO));
-            t.setRepeats(false);
-            t.start();
-            programName = title.replaceFirst(" - .*", "");
+            programSymbols.clear();
+            start(blocks, -1, title.replaceFirst(" - .*", ""));
         } catch (IOException | RuntimeException ex) {
             JOptionPane.showMessageDialog(frame, "Cannot load the example:\n" + ex.getMessage(),
                     "Examples", JOptionPane.ERROR_MESSAGE);
         }
     }
 
+    /** Loads, resets and presses GO at the start address (or the lowest address). */
+    private void start(List<KIM1Program.Block> blocks, int entry, String name) {
+        synchronized (kim) {
+            kim.releaseAll();
+            kim.reset();
+            int start = KIM1Program.load(kim, blocks);
+            if (entry >= 0) {
+                start = entry;
+            }
+            kim.poke(0xFA, start & 0xFF);
+            kim.poke(0xFB, start >> 8);
+        }
+        paused = false;
+        // give the monitor a moment after the reset, then GO - as on the real board
+        Timer t = new Timer(150, e -> tap(Key.GO));
+        t.setRepeats(false);
+        t.start();
+        programName = name;
+    }
+
+    // ------------------------------------------------------------------
+    // the assembler
+    // ------------------------------------------------------------------
+
+    /** The source of File > Assemble again. */
+    private File sourceFile;
+
+    /** Assembles (monitor names like SCAND are known), loads and starts with GO. */
+    boolean assembleAndRun(String source, String name) {
+        M6502Asm.Result r = M6502Asm.assemble(source, name, KIM_SYMBOLS);
+        if (!r.isOk()) {
+            AsmDialogs.showProblems(frame, r, name);
+            return false;
+        }
+        if (r.getEnd() == 0) {
+            JOptionPane.showMessageDialog(frame, name + " contains no code.", "Assembler",
+                    JOptionPane.WARNING_MESSAGE);
+            return false;
+        }
+        List<KIM1Program.Block> blocks = new java.util.ArrayList<>();
+        int a = 0;
+        while (a < 0x10000) {
+            if (r.get(a) < 0) {
+                a++;
+                continue;
+            }
+            int from = a;
+            java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+            while (a < 0x10000 && r.get(a) >= 0) {
+                bytes.write(r.get(a++));
+            }
+            blocks.add(new KIM1Program.Block(from, bytes.toByteArray()));
+        }
+        programSymbols.clear();
+        r.addTo(programSymbols);
+        start(blocks, r.getEntry(), name);
+        if (!r.getWarnings().isEmpty()) {
+            JOptionPane.showMessageDialog(frame, r.describeProblems(), name + ": warnings",
+                    JOptionPane.WARNING_MESSAGE);
+        }
+        return true;
+    }
+
+    private void assembleAgain() {
+        if (sourceFile == null) {
+            loadProgram();
+            return;
+        }
+        try {
+            assembleAndRun(Files.readString(sourceFile.toPath()), sourceFile.getName());
+        } catch (IOException ex) {
+            JOptionPane.showMessageDialog(frame, "Cannot read " + sourceFile.getName() + ":\n" + ex.getMessage(),
+                    "Assembler", JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
     private void loadProgram() {
         JFileChooser chooser = new JFileChooser(prefs.get(PREF_DIR, System.getProperty("user.home")));
-        chooser.setFileFilter(new FileNameExtensionFilter("KIM-1 programs (*.ptp, *.hex, *.bin)",
-                "ptp", "pap", "hex", "ihx", "bin"));
+        chooser.setFileFilter(new FileNameExtensionFilter("KIM-1 programs and sources (*.ptp, *.hex, *.bin, *.asm)",
+                "ptp", "pap", "hex", "ihx", "bin", "asm", "s", "a65", "src"));
         if (chooser.showOpenDialog(frame) != JFileChooser.APPROVE_OPTION) {
             return;
         }
@@ -328,6 +414,14 @@ public class KIM1Viewer {
         prefs.put(PREF_DIR, f.getParent());
         try {
             byte[] data = Files.readAllBytes(f.toPath());
+            if (AsmDialogs.isSource(f)) {
+                sourceFile = f;
+                frame.setJMenuBar(createMenu());
+                frame.validate();
+                assembleAndRun(new String(data, java.nio.charset.StandardCharsets.UTF_8), f.getName());
+                return;
+            }
+            programSymbols.clear();
             int address = 0x0200;
             if (!KIM1Program.hasAddresses(data)) {
                 String answer = JOptionPane.showInputDialog(frame,
@@ -531,6 +625,9 @@ public class KIM1Viewer {
     // ------------------------------------------------------------------
 
     private M6502DebuggerWindow debuggerWindow;
+    private static final M6502Symbols KIM_SYMBOLS = M6502Symbols.resource("/mos6502/kim1.sym");
+    /** Labels of the assembled program over the monitor's names. */
+    private final M6502Symbols programSymbols = M6502Symbols.over(KIM_SYMBOLS);
 
     private void showDebugger() {
         if (debuggerWindow == null) {
@@ -574,7 +671,7 @@ public class KIM1Viewer {
                 public String state() {
                     return kimState();
                 }
-            }, M6502Symbols.resource("/mos6502/kim1.sym"));
+            }, programSymbols);
         }
         debuggerWindow.setVisible(true);
         debuggerWindow.toFront();

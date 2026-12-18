@@ -67,6 +67,8 @@ import org.jemu.micro.c64.SID6581;
 import org.jemu.micro.mos6502.M6502Debugger;
 import org.jemu.micro.mos6502.M6502Symbols;
 import org.jemu.micro.mos6502.MOS6502;
+import org.jemu.micro.mos6502.tools.M6502Asm;
+import org.jemu.micro.mos6502.ui.AsmDialogs;
 import org.jemu.micro.mos6502.ui.M6502DebuggerWindow;
 import org.jemu.micro.c64.VIC6569;
 
@@ -170,10 +172,18 @@ public class C64Viewer {
         JMenuBar bar = new JMenuBar();
 
         JMenu file = new JMenu("File");
-        JMenuItem load = new JMenuItem("Open and run (.prg or .d64 disk)...");
+        JMenuItem load = new JMenuItem("Open and run (.prg, .d64 disk or .asm source)...");
         load.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_O, menuKey));
         load.addActionListener(e -> chooseProgram());
         file.add(load);
+        JMenuItem again = new JMenuItem("Assemble again and run" + (sourceFile == null ? ""
+                : " (" + sourceFile.getName() + ")"));
+        again.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_R, menuKey));
+        again.addActionListener(e -> assembleAgain());
+        file.add(again);
+        JMenuItem savePrg = new JMenuItem("Save assembled program as .prg...");
+        savePrg.addActionListener(e -> saveAssembled());
+        file.add(savePrg);
         file.addSeparator();
         JMenuItem insert = new JMenuItem("Insert disk (.d64) into drive 8...");
         insert.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_I, menuKey));
@@ -213,6 +223,24 @@ public class C64Viewer {
             item.addActionListener(e -> runExample(ex[0], ex[1]));
             examples.add(item);
         }
+        examples.addSeparator();
+        JMenuItem raster = new JMenuItem("RASTER BARS - assembler: colour bars with the raster interrupt");
+        raster.addActionListener(e -> runAsmExample());
+        examples.add(raster);
+        JMenuItem rasterSource = new JMenuItem("Save its source (rasterbars.asm) to change it...");
+        rasterSource.addActionListener(e -> {
+            File f = AsmDialogs.saveResource(frame, ASM_EXAMPLE, "rasterbars.asm",
+                    new File(prefs.get(PREF_DIR, System.getProperty("user.home"))));
+            if (f != null) {
+                prefs.put(PREF_DIR, f.getAbsoluteFile().getParent());
+                sourceFile = f;
+                frame.setJMenuBar(createMenu());
+                frame.validate();
+                JOptionPane.showMessageDialog(frame, "Saved " + f.getName() + ".\nChange it in any editor, then "
+                        + "File > Assemble again and run (Cmd/Ctrl+R).", "Assembler", JOptionPane.INFORMATION_MESSAGE);
+            }
+        });
+        examples.add(rasterSource);
         examples.addSeparator();
         JMenuItem demoDisk = new JMenuItem("Insert the demo disk (LOAD\"$\",8 shows it)");
         demoDisk.addActionListener(e -> {
@@ -356,6 +384,8 @@ public class C64Viewer {
 
     private static final M6502Symbols C64_SYMBOLS = M6502Symbols.resource("/mos6502/c64.sym");
     private M6502DebuggerWindow debuggerWindow;
+    /** Labels of the assembled program over the KERNAL names. */
+    private final M6502Symbols programSymbols = M6502Symbols.over(C64_SYMBOLS);
 
     private void showDebugger() {
         if (debuggerWindow == null) {
@@ -400,7 +430,7 @@ public class C64Viewer {
                 public String state() {
                     return m.getDebugState();
                 }
-            }, C64_SYMBOLS);
+            }, programSymbols);
         }
         debuggerWindow.setVisible(true);
         debuggerWindow.toFront();
@@ -435,7 +465,8 @@ public class C64Viewer {
     }
 
     private void chooseProgram() {
-        JFileChooser chooser = chooser("C64 programs and disks (*.prg, *.d64)", "prg", "d64");
+        JFileChooser chooser = chooser("C64 programs, disks and sources (*.prg, *.d64, *.asm)",
+                "prg", "d64", "asm", "s", "a65", "src");
         if (chooser.showOpenDialog(frame) != JFileChooser.APPROVE_OPTION) {
             return;
         }
@@ -452,8 +483,15 @@ public class C64Viewer {
                     return;
                 }
                 setDisk(new D64(data), f);
+                programSymbols.clear();
                 bootAnd(m -> m.type("LOAD\"*\",8,1\nRUN\n"), "");
+            } else if (AsmDialogs.isSource(f)) {
+                sourceFile = f;
+                frame.setJMenuBar(createMenu());
+                frame.validate();
+                assembleAndRun(new String(data, java.nio.charset.StandardCharsets.UTF_8), f.getName());
             } else {
+                programSymbols.clear();
                 loadAndRun(f.getName(), data);
             }
         } catch (IOException | RuntimeException ex) {
@@ -468,6 +506,85 @@ public class C64Viewer {
             int start = m.loadPrg(prg);
             m.type(start == 0x0801 ? "RUN\n" : "SYS" + start + "\n");
         }, name);
+    }
+
+    // ------------------------------------------------------------------
+    // the assembler
+    // ------------------------------------------------------------------
+
+    private static final String ASM_EXAMPLE = "/c64-examples/rasterbars.asm";
+    /** The source of File > Assemble again. */
+    private File sourceFile;
+    private M6502Asm.Result assembled;
+
+    /**
+     * Assembles (KERNAL names like CHROUT are known), loads the program into a
+     * fresh C64 and starts it: RUN with a BASIC line (.basic), else SYS.
+     */
+    boolean assembleAndRun(String source, String name) {
+        M6502Asm.Result r = M6502Asm.assemble(source, name, C64_SYMBOLS);
+        if (!r.isOk()) {
+            AsmDialogs.showProblems(frame, r, name);
+            return false;
+        }
+        if (r.getEnd() == 0) {
+            JOptionPane.showMessageDialog(frame, name + " contains no code.", "Assembler",
+                    JOptionPane.WARNING_MESSAGE);
+            return false;
+        }
+        assembled = r;
+        programSymbols.clear();
+        r.addTo(programSymbols);
+        bootAnd(m -> {
+            m.loadPrg(r.toPrg());
+            m.type(r.hasBasicStart() ? "RUN\n" : "SYS" + r.getEntry() + "\n");
+        }, name);
+        if (!r.getWarnings().isEmpty()) {
+            JOptionPane.showMessageDialog(frame, r.describeProblems(), name + ": warnings",
+                    JOptionPane.WARNING_MESSAGE);
+        }
+        return true;
+    }
+
+    private void assembleAgain() {
+        if (sourceFile == null) {
+            chooseProgram();
+            return;
+        }
+        try {
+            assembleAndRun(Files.readString(sourceFile.toPath()), sourceFile.getName());
+        } catch (IOException ex) {
+            JOptionPane.showMessageDialog(frame, "Cannot read " + sourceFile.getName() + ":\n" + ex.getMessage(),
+                    "Assembler", JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
+    private void runAsmExample() {
+        try {
+            assembleAndRun(AsmDialogs.resourceText(ASM_EXAMPLE), "RASTER BARS");
+        } catch (IOException ex) {
+            JOptionPane.showMessageDialog(frame, ex.getMessage(), "Examples", JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
+    private void saveAssembled() {
+        if (assembled == null) {
+            JOptionPane.showMessageDialog(frame, "Assemble a source first (File > Open and run).", "Save .prg",
+                    JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        JFileChooser chooser = chooser("C64 programs (*.prg)", "prg");
+        String base = sourceFile == null ? "program" : sourceFile.getName().replaceFirst("\\.[^.]*$", "");
+        chooser.setSelectedFile(new File(chooser.getCurrentDirectory(), base + ".prg"));
+        if (chooser.showSaveDialog(frame) != JFileChooser.APPROVE_OPTION) {
+            return;
+        }
+        try {
+            Files.write(chooser.getSelectedFile().toPath(), assembled.toPrg());
+        } catch (IOException ex) {
+            JOptionPane.showMessageDialog(frame, "Cannot save:\n" + ex.getMessage(), "Save .prg",
+                    JOptionPane.ERROR_MESSAGE);
+        }
     }
 
     private void bootAnd(java.util.function.Consumer<C64> then, String name) {
@@ -513,6 +630,7 @@ public class C64Viewer {
 
     /** The demo disk into drive 8, a fresh C64, LOAD"NAME",8 and RUN. */
     private void runExample(String name, String title) {
+        programSymbols.clear();
         D64 d = demoDisk();
         if (d == null || !keepDiskChanges()) {
             return;

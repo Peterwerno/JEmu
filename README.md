@@ -27,7 +27,7 @@ Packages:
 | `org.jemu.micro` | base interfaces and classes: `CPU`, `Debugger`, `Memory`, `IO`, exceptions |
 | `org.jemu.micro.debug` | generic debugger GUI for every `Debugger` |
 | `org.jemu.micro.z80` | Zilog Z80 (complete, passes ZEXALL), debugger |
-| `org.jemu.micro.mos6502` | `M6502Debugger`, `M6502Symbols`, `ui.M6502DebuggerWindow`; MOS 6502 and 6510 (complete, cycle exact, passes Klaus Dormann's and Tom Harte's tests), disassembler |
+| `org.jemu.micro.mos6502` | `M6502Debugger`, `M6502Symbols`, `ui.M6502DebuggerWindow`; MOS 6502 and 6510 (complete, cycle exact, passes Klaus Dormann's and Tom Harte's tests), disassembler; `tools.M6502Asm` assembler |
 | `org.jemu.micro.kim1` | MOS KIM-1: `KIM1`, `MOS6530` (RRIOT), `KIM1Program` (paper tape, Intel HEX), `ui.KIM1Viewer` |
 | `org.jemu.micro.c64` | Commodore 64: `C64` (memory map, bus, keyboard), `VIC6569` (VIC-II, PAL), `MOS6526` (CIA), `SID6581` (sound), `D64` (disk images), `ui.C64Viewer` |
 | `org.jemu.micro.zx81` | Sinclair ZX81: `ZX81` (machine with ULA), `ZX81Tape` (cassette), `ui.ZX81Viewer` |
@@ -84,7 +84,8 @@ Esc = ST, F12 = RS, F9 = SST; the keys on the screen can be clicked.
 files; the monitor then shows the start address and GO runs it.
 *Save memory as paper tape* writes a range. *Examples → HELLO 6502* loads
 and starts a scrolling message that drives the display itself
-(`src/main/resources/kim1-examples/`, source in `hello6502.asm`).
+(`src/main/resources/kim1-examples/`, source in `hello6502.asm`, the same
+with addresses and bytes for typing it in by hand in `hello6502.lst`).
 
 The ROMs `6530-002.bin` and `6530-003.bin` (© MOS Technology) are not part of
 JEmu; they are at bio.nic.funet.fi/pub/cbm/src/kim-1/ together with the
@@ -146,7 +147,47 @@ F5 run/pause, F7 step, F8 step over (a JSR runs until it returns), Shift+F8
 step out, F4 run to the selected line, F9 or a click in the first column sets
 a breakpoint; the address field takes hex or a name (`CHROUT`, `SCAND`).
 `M6502Debugger` holds breakpoints and stepping; machines ask `check(pc)`
-before every instruction.
+before every instruction. Below the code, *Assemble at* writes single
+instructions into memory (`LDA #$01`, `JSR CHROUT`; Enter goes on to the
+next address).
+
+## 6502 assembler
+
+`M6502Asm` (package `org.jemu.micro.mos6502.tools`) is a two-pass assembler
+for the 6502/6510 with all undocumented opcodes:
+
+    START   LDA #$7F        ; label in column 1 (colon optional), comment after ;
+    @loop   DEX             ; local label, valid up to the next normal label
+    -       BNE -           ; anonymous labels: "-" back, "+" forward
+    PORT    = $1740         ; or PORT EQU $1740
+            * = $C000       ; or .org $C000
+            .byte 1, $02, %11, 'x', "text"    (also !byte, DB, DFB)
+            .word label     (DW)   .fill 10, $EA   .align 256
+            .text "HELLO"   ; PETSCII,  .screen "HELLO": screen codes,  .ascii: as written
+            .basic          ; C64: the BASIC line 10 SYS nnnn at $0801, so RUN starts the code
+
+Numbers `42`, `$2A`, `0x2A`, `%101010`, `'A'`; `*` is the current address;
+operators `+ - * / % & | ^ << >> ~ ( )`, `<x` low byte, `>x` high byte. Zero
+page addressing is used when the address is known in the first pass and below
+$100. Errors come with their line numbers; `JMP ($xxFF)` gets a warning
+(the 6502 page bug).
+
+In the C64 window, *File → Open and run* also takes `.asm` sources: they are
+assembled with the KERNAL names known (`JSR CHROUT`, `STA EXTCOL`), loaded and
+started (RUN after `.basic`, otherwise SYS to the first byte). Cmd/Ctrl+R
+assembles the same file again after you changed it in an editor; *Save
+assembled program as .prg* writes the result. *Examples → RASTER BARS*
+(`src/main/resources/c64-examples/rasterbars.asm`) changes the colour in every
+raster line from a raster interrupt and returns to BASIC; *Save its source*
+gives you a copy to play with. The KIM-1 window does the same with *File →
+Load program* (monitor names like `SCAND` are known; GO starts the program).
+The debugger shows the program's labels.
+
+    java -cp target/classes org.jemu.micro.mos6502.tools.M6502Asm source.asm [out.prg|out.ptp|out.bin] [-l listing.txt] [--c64|--kim1]
+
+The output's extension decides the format: `.prg` (C64, with load address),
+`.ptp` (KIM-1 paper tape) or `.bin`; `--c64`/`--kim1` make the KERNAL or
+monitor names known.
 
 ## MOS 6502 / 6510
 

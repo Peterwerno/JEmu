@@ -39,8 +39,34 @@ public final class M6502Symbols {
     private final Map<Integer, String> notes = new HashMap<>();
     private final Map<String, Integer> addresses = new HashMap<>();
 
+    /** Names looked up when this table has none (null: none). */
+    private final M6502Symbols parent;
+
+    public M6502Symbols() {
+        this(null);
+    }
+
+    private M6502Symbols(M6502Symbols parent) {
+        this.parent = parent;
+    }
+
     public static M6502Symbols empty() {
         return new M6502Symbols();
+    }
+
+    /**
+     * A table in front of another: its own names win, the others still show
+     * (e.g. the labels of an assembled program over the KERNAL names).
+     */
+    public static M6502Symbols over(M6502Symbols parent) {
+        return new M6502Symbols(parent);
+    }
+
+    /** Removes this table's own names (not the parent's). */
+    public synchronized void clear() {
+        names.clear();
+        notes.clear();
+        addresses.clear();
     }
 
     /** A symbol file from the class path (empty if missing). */
@@ -83,7 +109,7 @@ public final class M6502Symbols {
         }
     }
 
-    public void put(int address, String name, String note) {
+    public synchronized void put(int address, String name, String note) {
         names.put(address, name);
         addresses.put(name.toUpperCase(Locale.ROOT), address);
         if (note != null && !note.isEmpty()) {
@@ -91,21 +117,30 @@ public final class M6502Symbols {
         }
     }
 
-    public String name(int address) {
-        return names.get(address & 0xFFFF);
+    public synchronized String name(int address) {
+        String n = names.get(address & 0xFFFF);
+        return n == null && parent != null ? parent.name(address) : n;
     }
 
-    public String note(int address) {
-        return notes.get(address & 0xFFFF);
+    public synchronized String note(int address) {
+        String n = notes.get(address & 0xFFFF);
+        if (n == null && parent != null && !names.containsKey(address & 0xFFFF)) {
+            return parent.note(address);
+        }
+        return n;
     }
 
     /** The address of a name (any case), or -1. */
-    public int address(String name) {
+    public synchronized int address(String name) {
         Integer a = addresses.get(name.toUpperCase(Locale.ROOT));
-        return a == null ? -1 : a;
+        if (a == null) {
+            return parent == null ? -1 : parent.address(name);
+        }
+        return a;
     }
 
-    public Map<Integer, String> getNames() {
-        return names;
+    /** This table's own names (without the parent's). */
+    public synchronized Map<Integer, String> getNames() {
+        return new java.util.TreeMap<>(names);
     }
 }
