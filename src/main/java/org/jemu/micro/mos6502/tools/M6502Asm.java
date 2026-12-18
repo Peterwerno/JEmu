@@ -178,10 +178,14 @@ public final class M6502Asm {
             return sb.toString();
         }
 
-        /** Labels and names as symbols for the debugger (labels win at the same address). */
+        /**
+         * Labels and names as symbols for the debugger: they win over the
+         * system's names, labels win over = names at the same address.
+         */
         public void addTo(M6502Symbols symbols) {
+            Map<Integer, String> own = symbols.getNames();
             for (Map.Entry<String, Integer> e : this.constants.entrySet()) {
-                if (symbols.name(e.getValue()) == null && e.getValue() >= 0 && e.getValue() < 0x10000) {
+                if (!own.containsKey(e.getValue()) && e.getValue() >= 0 && e.getValue() < 0x10000) {
                     symbols.put(e.getValue(), e.getKey(), null);
                 }
             }
