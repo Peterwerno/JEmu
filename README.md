@@ -95,9 +95,10 @@ their folder when JEmu asks).
 
 `JEmu c64` starts a PAL C64: the 6510 at 985 kHz, the VIC-II emulated cycle by
 cycle (bad lines take the bus from the CPU - 43 cycles each, as on the real
-machine -, raster interrupt, border, all text and bitmap modes), two 6526 CIAs
-with timers, time of day and the keyboard matrix. Sprites and the SID (sound)
-follow.
+machine -, raster interrupt, border, all text and bitmap modes, all eight sprites with
+expansion, multicolour, priority and collisions - their DMA costs the CPU its
+cycles too), two 6526 CIAs with timers, time of day and the keyboard matrix.
+The SID (sound) follows.
 
 Type as on the PC keyboard - symbols such as `" $ ( ) + - * / = < > : ;` give
 the same character on the C64. Enter = RETURN, Backspace = DEL, Home = CLR/HOME,

@@ -95,9 +95,20 @@ public class VIC6569 {
     private boolean mainBorder = true;
     private boolean verticalBorder = true;
 
-    // sprites (registers only for now)
+    // sprites
     private int spriteSpriteCollision;
     private int spriteDataCollision;
+    private final boolean[] spriteDma = new boolean[8];
+    private final boolean[] spriteDisplay = new boolean[8];
+    private final boolean[] spriteExpandY = new boolean[8];
+    private final int[] spriteMc = new int[8];
+    private final int[] spriteMcBase = new int[8];
+    private final int[] spriteFetch = new int[8];
+    /** The 24 bits of each sprite for the line being drawn, and whether it shows. */
+    private final int[] spriteData = new int[8];
+    private int spriteActive;
+    /** Set by pixel(): the graphics pixel is foreground (sprites with priority go behind it). */
+    private boolean foreground;
 
     public VIC6569(Memory mem) {
         this.mem = mem;
@@ -115,6 +126,13 @@ public class VIC6569 {
         displayState = false;
         badLine = false;
         ba = true;
+        spriteSpriteCollision = spriteDataCollision = 0;
+        spriteActive = 0;
+        for (int n = 0; n < 8; n++) {
+            spriteDma[n] = spriteDisplay[n] = false;
+            spriteExpandY[n] = true;
+            spriteMc[n] = spriteMcBase[n] = spriteData[n] = 0;
+        }
     }
 
     // ------------------------------------------------------------------
@@ -250,8 +268,20 @@ public class VIC6569 {
         }
         updateBadLine();
 
-        // BA: low from 3 cycles before the c-accesses (cycle 12) to cycle 54
-        ba = !(badLine && cyc >= 12 && cyc <= 54);
+        spritesBeforeAccess();
+
+        // BA: low from 3 cycles before the c-accesses (cycle 12) to cycle 54,
+        // and around the s-accesses of every sprite with DMA
+        boolean low = badLine && cyc >= 12 && cyc <= 54;
+        for (int n = 0; n < 8 && !low; n++) {
+            if (spriteDma[n]) {
+                int d = (cyc - SPRITE_P_CYCLE[n] + 3 + 63) % 63;   // 0..4 = BA low
+                low = d <= 4;
+            }
+        }
+        ba = !low;
+
+        spriteAccess();
 
         if (cyc == 14) {
             vc = vcBase;
@@ -282,6 +312,100 @@ public class VIC6569 {
         if (++cyc > CYCLES_PER_LINE) {
             cyc = 1;
             endOfLine();
+        }
+    }
+
+    /** The cycle of the p-access (sprite pointer) of each sprite; s-accesses follow. */
+    private static final int[] SPRITE_P_CYCLE = {58, 60, 62, 1, 3, 5, 7, 9};
+
+    /** The sprite logic of Bauer's section 3.8.1, steps 1-4, 6 and 7. */
+    private void spritesBeforeAccess() {
+        int enable = reg[0x15];
+        int expandY = reg[0x17];
+        for (int n = 0; n < 8; n++) {
+            int bit = 1 << n;
+            if ((expandY & bit) == 0) {
+                spriteExpandY[n] = true;                    // 1.
+            }
+            if (cyc == 55 && (expandY & bit) != 0) {
+                spriteExpandY[n] = !spriteExpandY[n];       // 2.
+            }
+            if ((cyc == 55 || cyc == 56) && (enable & bit) != 0
+                    && reg[2 * n + 1] == (raster & 0xFF) && !spriteDma[n]) {
+                spriteDma[n] = true;                        // 3.
+                spriteMcBase[n] = 0;
+                if ((expandY & bit) != 0) {
+                    spriteExpandY[n] = false;
+                }
+            }
+            if (cyc == 58) {                                // 4.
+                spriteMc[n] = spriteMcBase[n];
+                if (spriteDma[n] && reg[2 * n + 1] == (raster & 0xFF)) {
+                    spriteDisplay[n] = true;
+                }
+            }
+            if (cyc == 15 && spriteExpandY[n]) {            // 6.
+                spriteMcBase[n] = (spriteMcBase[n] + 2) & 0x3F;
+            }
+            if (cyc == 16) {                                // 7.
+                if (spriteExpandY[n]) {
+                    spriteMcBase[n] = (spriteMcBase[n] + 1) & 0x3F;
+                }
+                if (spriteMcBase[n] == 63) {
+                    spriteDma[n] = false;
+                    spriteDisplay[n] = false;
+                }
+            }
+        }
+        if (cyc == 1) {
+            // the data fetched at the end of the last line (sprites 0-2) shows from now on
+            for (int n = 0; n < 3; n++) {
+                latchSprite(n);
+            }
+        }
+    }
+
+    /** p- and s-accesses (step 5): pointer and first byte, then two more bytes. */
+    private void spriteAccess() {
+        for (int n = 0; n < 8; n++) {
+            int p = SPRITE_P_CYCLE[n];
+            if (cyc != p && cyc != (p % 63) + 1) {
+                continue;
+            }
+            if (!spriteDma[n]) {
+                if (cyc == p) {
+                    spriteFetch[n] = -1;
+                } else if (n >= 3) {
+                    latchSprite(n);                         // nothing to show in this line
+                }
+                continue;
+            }
+            int vm = (reg[0x18] & 0xF0) << 6;
+            if (cyc == p) {
+                int pointer = mem.vicRead(vm | 0x3F8 | n);
+                spriteFetch[n] = (pointer << 6);
+                spriteData[n] = mem.vicRead(spriteFetch[n] | spriteMc[n]) << 16;
+                spriteMc[n] = (spriteMc[n] + 1) & 0x3F;
+            } else {
+                spriteData[n] |= mem.vicRead(spriteFetch[n] | spriteMc[n]) << 8;
+                spriteMc[n] = (spriteMc[n] + 1) & 0x3F;
+                spriteData[n] |= mem.vicRead(spriteFetch[n] | spriteMc[n]);
+                spriteMc[n] = (spriteMc[n] + 1) & 0x3F;
+                if (n >= 3) {
+                    latchSprite(n);                         // fetched in the new line
+                }
+            }
+        }
+    }
+
+    private final int[] spriteLine = new int[8];
+
+    private void latchSprite(int n) {
+        if (spriteDisplay[n] && spriteFetch[n] >= 0) {
+            spriteLine[n] = spriteData[n];
+            spriteActive |= 1 << n;
+        } else {
+            spriteActive &= ~(1 << n);
         }
     }
 
@@ -373,6 +497,22 @@ public class VIC6569 {
                     mainBorder = false;
                 }
             }
+            int color;
+            if (mainBorder) {
+                foreground = false;
+                color = border;
+            } else {
+                color = pixel(x);
+            }
+            if (spriteActive != 0) {
+                int sprite = sprites(x, mainBorder);
+                if (sprite >= 0 && !mainBorder) {
+                    int n = sprite >> 4;
+                    if (!(foreground && (reg[0x1B] & (1 << n)) != 0)) {
+                        color = sprite & 0x0F;
+                    }
+                }
+            }
             if (!visibleLine) {
                 continue;
             }
@@ -380,13 +520,74 @@ public class VIC6569 {
             if (sx < SCREEN_X0 || sx >= SCREEN_X0 + SCREEN_WIDTH) {
                 continue;
             }
-            int color = mainBorder ? border : pixel(x);
             screen[base + sx] = PALETTE[color];
         }
     }
 
-    /** The colour of the graphics (and background) at X. */
+    /**
+     * The sprites at X: collisions are registered, the result is the
+     * sprite with the highest priority (lowest number) as n * 16 + colour,
+     * or -1.
+     */
+    private int sprites(int x, boolean inBorder) {
+        int result = -1;
+        int hits = 0;
+        int msb = reg[0x10];
+        int expandX = reg[0x1D];
+        int multi = reg[0x1C];
+        for (int n = 0; n < 8; n++) {
+            int bit = 1 << n;
+            if ((spriteActive & bit) == 0) {
+                continue;
+            }
+            int sx = reg[2 * n] | ((msb & bit) != 0 ? 0x100 : 0);
+            int rel = x - sx;
+            if (rel < 0) {
+                rel += 504;
+            }
+            int idx = (expandX & bit) != 0 ? rel >> 1 : rel;
+            if (idx >= 24) {
+                continue;
+            }
+            int data = spriteLine[n];
+            int color;
+            if ((multi & bit) != 0) {
+                int bits = (data >> (22 - (idx & ~1))) & 3;
+                if (bits == 0) {
+                    continue;
+                }
+                color = bits == 1 ? reg[0x25] : bits == 2 ? reg[0x27 + n] : reg[0x26];
+            } else {
+                if (((data >> (23 - idx)) & 1) == 0) {
+                    continue;
+                }
+                color = reg[0x27 + n];
+            }
+            hits |= bit;
+            if (result < 0) {
+                result = (n << 4) | (color & 0x0F);
+            }
+        }
+        if (hits != 0) {
+            if ((hits & (hits - 1)) != 0) {
+                if (spriteSpriteCollision == 0) {
+                    irqFlags |= 0x04;
+                }
+                spriteSpriteCollision |= hits;
+            }
+            if (foreground && !inBorder) {
+                if (spriteDataCollision == 0) {
+                    irqFlags |= 0x02;
+                }
+                spriteDataCollision |= hits;
+            }
+        }
+        return result;
+    }
+
+    /** The colour of the graphics (and background) at X; sets {@link #foreground}. */
     private int pixel(int x) {
+        foreground = false;
         int xscroll = reg[0x16] & 7;
         int px = x - 24 - xscroll;
         int bg0 = reg[0x21] & 0x0F;
@@ -402,26 +603,42 @@ public class VIC6569 {
         int color = gcolor[col];
         switch (mode) {
             case 0: // standard text
-                return ((data << bit) & 0x80) != 0 ? color : bg0;
+                foreground = ((data << bit) & 0x80) != 0;
+                return foreground ? color : bg0;
             case 1: // multicolour text
                 if ((color & 0x08) == 0) {
-                    return ((data << bit) & 0x80) != 0 ? color & 7 : bg0;
+                    foreground = ((data << bit) & 0x80) != 0;
+                    return foreground ? color & 7 : bg0;
                 }
-                return mc((data >> (6 - (bit & 6))) & 3, bg0, reg[0x22] & 0x0F,
+                return mcFg((data >> (6 - (bit & 6))) & 3, bg0, reg[0x22] & 0x0F,
                         reg[0x23] & 0x0F, color & 7);
             case 2: // standard bitmap
-                return ((data << bit) & 0x80) != 0 ? c >> 4 : c & 0x0F;
+                foreground = ((data << bit) & 0x80) != 0;
+                return foreground ? c >> 4 : c & 0x0F;
             case 3: // multicolour bitmap
-                return mc((data >> (6 - (bit & 6))) & 3, bg0, c >> 4, c & 0x0F, color);
+                return mcFg((data >> (6 - (bit & 6))) & 3, bg0, c >> 4, c & 0x0F, color);
             case 4: { // extended background colour
                 if (((data << bit) & 0x80) != 0) {
+                    foreground = true;
                     return color;
                 }
                 return reg[0x21 + (c >> 6)] & 0x0F;
             }
-            default: // invalid modes: black
+            default: { // invalid modes: black, but the foreground still counts
+                if ((mode & 1) != 0 && (mode != 5 || (color & 8) != 0)) {
+                    foreground = ((data >> (6 - (bit & 6))) & 2) != 0;
+                } else {
+                    foreground = ((data << bit) & 0x80) != 0;
+                }
                 return 0;
+            }
         }
+    }
+
+    /** Multicolour pixel: 10 and 11 are foreground (for sprite priority and collisions). */
+    private int mcFg(int bits, int c0, int c1, int c2, int c3) {
+        foreground = bits >= 2;
+        return mc(bits, c0, c1, c2, c3);
     }
 
     private static int mc(int bits, int c0, int c1, int c2, int c3) {
