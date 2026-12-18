@@ -29,7 +29,7 @@ Packages:
 | `org.jemu.micro.z80` | Zilog Z80 (complete, passes ZEXALL), debugger |
 | `org.jemu.micro.mos6502` | MOS 6502 and 6510 (complete, cycle exact, passes Klaus Dormann's and Tom Harte's tests), disassembler |
 | `org.jemu.micro.kim1` | MOS KIM-1: `KIM1`, `MOS6530` (RRIOT), `KIM1Program` (paper tape, Intel HEX), `ui.KIM1Viewer` |
-| `org.jemu.micro.c64` | Commodore 64: `C64` (memory map, bus, keyboard), `VIC6569` (VIC-II, PAL), `MOS6526` (CIA), `SID6581` (sound), `ui.C64Viewer` |
+| `org.jemu.micro.c64` | Commodore 64: `C64` (memory map, bus, keyboard), `VIC6569` (VIC-II, PAL), `MOS6526` (CIA), `SID6581` (sound), `D64` (disk images), `ui.C64Viewer` |
 | `org.jemu.micro.zx81` | Sinclair ZX81: `ZX81` (machine with ULA), `ZX81Tape` (cassette), `ui.ZX81Viewer` |
 | `org.jemu.micro.z80.cpm` | CP/M machine: `CpmRunner` (runs .COM console programs), `ui.CpmViewer` (window with terminal) |
 | `org.jemu.micro.i4004` | Intel 4004 with the MCS-4 chips around it (ROMs 4001, RAMs 4002), debugger |
@@ -106,10 +106,18 @@ Java Sound (Machine → Sound switches it off).
 Type as on the PC keyboard - symbols such as `" $ ( ) + - * / = < > : ;` give
 the same character on the C64. Enter = RETURN, Backspace = DEL, Home = CLR/HOME,
 cursor keys = CRSR, Esc = RUN/STOP, Page Up = RESTORE, F1-F8, Tab = CTRL,
-Alt/Option = Commodore key; a joystick on the numeric keypad (Machine menu).
-*File → Load and run program* loads a `.prg` into a freshly started C64 and
-types RUN (BASIC at 0801) or SYS; *Edit → Paste* types the clipboard, e.g. a
-BASIC listing.
+Alt/Option = Commodore key. *Machine → Joystick*: port 1 or 2, on the
+numeric keypad or - for laptops - on the letters Q W E / A S D / Y X C
+(S or Space = fire; Cmd/Ctrl+J switches the joystick keys off for typing).
+
+*File → Open and run* takes a `.prg` (loaded into a freshly started C64,
+then RUN or SYS) or a `.d64` disk image (put into drive 8, then
+`LOAD"*",8,1` and RUN). Drive 8 serves the KERNAL's LOAD and SAVE straight
+from the image: `LOAD"$",8` gives the directory, wildcards `*` and `?` work,
+`SAVE"NAME",8` writes to the disk, *File → Save disk image* keeps it; there
+are also *Insert disk*, *Insert new empty disk* and *Eject*. Programs with
+their own fast loaders need a real 1541 and do not work yet.
+*Edit → Paste* types the clipboard, e.g. a BASIC listing.
 
 The ROMs (© Commodore) are not part of JEmu: `basic.901226-01.bin`,
 `kernal.901227-03.bin` and `characters.901225-01.bin` from

@@ -62,6 +62,7 @@ import javax.swing.filechooser.FileNameExtensionFilter;
 
 import org.jemu.micro.c64.C64;
 import org.jemu.micro.c64.C64.Key;
+import org.jemu.micro.c64.D64;
 import org.jemu.micro.c64.SID6581;
 import org.jemu.micro.c64.VIC6569;
 
@@ -81,6 +82,7 @@ public class C64Viewer {
     private static final String PREF_DIR = "c64Directory";
     private static final String PREF_FULL = "c64FullSpeed";
     private static final String PREF_JOY = "c64Joystick";
+    private static final String PREF_JOY_KEYS = "c64JoystickKeys";
     private static final String PREF_SOUND = "c64Sound";
 
     private final Preferences prefs = Preferences.userNodeForPackage(C64Viewer.class);
@@ -102,9 +104,16 @@ public class C64Viewer {
     private volatile boolean fullSpeed;
     private volatile boolean closed;
     private volatile int joystickPort;
-    private int joystickBits = 0x1F;
+    /** 0: numeric keypad, 1: the letter block Q W E / A S D / Y X C. */
+    private volatile int joystickKeys;
+    /** Cmd/Ctrl+J: the joystick keys type again while switched off. */
+    private volatile boolean joystickActive = true;
+    private final java.util.Set<Integer> joystickDown = new java.util.HashSet<>();
     private long shownFrame = -1;
     private volatile String programName = "";
+    /** The disk in drive 8 and the file it came from (null: new, not saved yet). */
+    private D64 disk;
+    private File diskFile;
     private volatile boolean soundOn;
     private SourceDataLine audio;
     private final short[] samples = new short[8192];
@@ -115,14 +124,20 @@ public class C64Viewer {
         c64 = new C64(roms[0], roms[1], roms[2]);
         fullSpeed = prefs.getBoolean(PREF_FULL, false);
         joystickPort = prefs.getInt(PREF_JOY, 0);
+        joystickKeys = prefs.getInt(PREF_JOY_KEYS, 0);
         soundOn = prefs.getBoolean(PREF_SOUND, true);
 
-        frame.setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
+        frame.setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
         frame.setJMenuBar(createMenu());
         frame.getContentPane().add(screen, BorderLayout.CENTER);
         status.setBorder(BorderFactory.createEmptyBorder(3, 8, 3, 8));
         frame.getContentPane().add(status, BorderLayout.SOUTH);
         frame.addWindowListener(new WindowAdapter() {
+            @Override
+            public void windowClosing(WindowEvent e) {
+                requestClose();
+            }
+
             @Override
             public void windowClosed(WindowEvent e) {
                 close();
@@ -151,14 +166,33 @@ public class C64Viewer {
         JMenuBar bar = new JMenuBar();
 
         JMenu file = new JMenu("File");
-        JMenuItem load = new JMenuItem("Load and run program (.prg)...");
+        JMenuItem load = new JMenuItem("Open and run (.prg or .d64 disk)...");
         load.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_O, menuKey));
         load.addActionListener(e -> chooseProgram());
         file.add(load);
         file.addSeparator();
+        JMenuItem insert = new JMenuItem("Insert disk (.d64) into drive 8...");
+        insert.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_I, menuKey));
+        insert.addActionListener(e -> chooseDisk());
+        file.add(insert);
+        JMenuItem blank = new JMenuItem("Insert new empty disk...");
+        blank.addActionListener(e -> newDisk());
+        file.add(blank);
+        JMenuItem save = new JMenuItem("Save disk image as...");
+        save.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_S, menuKey));
+        save.addActionListener(e -> saveDisk());
+        file.add(save);
+        JMenuItem eject = new JMenuItem("Eject disk");
+        eject.addActionListener(e -> {
+            if (keepDiskChanges()) {
+                setDisk(null, null);
+            }
+        });
+        file.add(eject);
+        file.addSeparator();
         JMenuItem close = new JMenuItem("Close");
         close.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_W, menuKey));
-        close.addActionListener(e -> frame.dispose());
+        close.addActionListener(e -> requestClose());
         file.add(close);
         bar.add(file);
 
@@ -195,20 +229,44 @@ public class C64Viewer {
         });
         machine.add(sound);
         machine.addSeparator();
+        JMenu joystick = new JMenu("Joystick");
         ButtonGroup joy = new ButtonGroup();
-        String[] joyNames = {"No joystick", "Joystick in port 1 (numeric keypad)", "Joystick in port 2 (numeric keypad)"};
+        String[] joyNames = {"None", "In port 1", "In port 2 (most games)"};
         for (int i = 0; i < 3; i++) {
             int port = i;
             JRadioButtonMenuItem item = new JRadioButtonMenuItem(joyNames[i], joystickPort == i);
             item.addActionListener(e -> {
                 joystickPort = port;
                 prefs.putInt(PREF_JOY, port);
-                c64.setJoystick(1, 0x1F);
-                c64.setJoystick(2, 0x1F);
+                releaseJoystick();
             });
             joy.add(item);
-            machine.add(item);
+            joystick.add(item);
         }
+        joystick.addSeparator();
+        ButtonGroup joyKeys = new ButtonGroup();
+        String[] keyNames = {"Numeric keypad: 8 4 6 2 (7 9 1 3), fire 0 or 5",
+            "Letters: Q W E / A S D / Y X C, fire S or Space"};
+        for (int i = 0; i < 2; i++) {
+            int set = i;
+            JRadioButtonMenuItem item = new JRadioButtonMenuItem(keyNames[i], joystickKeys == i);
+            item.addActionListener(e -> {
+                joystickKeys = set;
+                prefs.putInt(PREF_JOY_KEYS, set);
+                releaseJoystick();
+            });
+            joyKeys.add(item);
+            joystick.add(item);
+        }
+        joystick.addSeparator();
+        JCheckBoxMenuItem active = new JCheckBoxMenuItem("Joystick keys active (off: they type)", true);
+        active.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_J, menuKey));
+        active.addActionListener(e -> {
+            joystickActive = active.isSelected();
+            releaseJoystick();
+        });
+        joystick.add(active);
+        machine.add(joystick);
         bar.add(machine);
 
         JMenu help = new JMenu("Help");
@@ -222,9 +280,15 @@ public class C64Viewer {
                 + "  F1-F8 = f1-f8 (F2 = Shift+f1 ...)\n"
                 + "  Tab = CTRL, Alt/Option = the Commodore key\n"
                 + "  Shift+letter = the graphics character on the front of the key\n\n"
-                + "Joystick (Machine menu): numeric keypad 8 4 6 2 (7 9 1 3 diagonal),\n"
-                + "0 or 5 = fire.\n\n"
-                + "Edit > Paste types the text on the clipboard - handy for BASIC listings.\n"
+                + "Joystick (Machine > Joystick): in port 1 or 2, on the numeric keypad\n"
+                + "(8 4 6 2, 7 9 1 3 diagonal, 0 or 5 = fire) or on the letters\n"
+                + "Q W E / A S D / Y X C (S or Space = fire). Cmd/Ctrl+J switches the\n"
+                + "joystick keys off and on, e.g. to type a name.\n\n"
+                + "Edit > Paste types the text on the clipboard - handy for BASIC listings.\n\n"
+                + "Disks (.d64) in drive 8: LOAD\"$\",8 and LIST show the directory,\n"
+                + "LOAD\"NAME\",8 (or \"*\" for the first file) and RUN start a program,\n"
+                + "SAVE\"NAME\",8 writes to the disk - File > Save disk image keeps it.\n"
+                + "Programs with their own fast loaders do not work yet.\n"
                 + "Cmd/Ctrl+P pause, F12 reset.",
                 "C64 keyboard", JOptionPane.INFORMATION_MESSAGE));
         help.add(keys);
@@ -237,45 +301,158 @@ public class C64Viewer {
         prefs.putBoolean(PREF_FULL, full);
     }
 
+    /** Power off and on; the disk stays in the drive. */
     private void powerCycle() {
-        c64 = new C64(roms[0], roms[1], roms[2]);
+        C64 m = new C64(roms[0], roms[1], roms[2]);
+        m.setDisk(disk);
+        c64 = m;
         programName = "";
         shownFrame = -1;
     }
 
-    private void chooseProgram() {
+    private JFileChooser chooser(String description, String... extensions) {
         JFileChooser chooser = new JFileChooser(prefs.get(PREF_DIR, System.getProperty("user.home")));
-        chooser.setFileFilter(new FileNameExtensionFilter("C64 programs (*.prg)", "prg"));
+        chooser.setFileFilter(new FileNameExtensionFilter(description, extensions));
+        return chooser;
+    }
+
+    private void chooseProgram() {
+        JFileChooser chooser = chooser("C64 programs and disks (*.prg, *.d64)", "prg", "d64");
+        if (chooser.showOpenDialog(frame) != JFileChooser.APPROVE_OPTION) {
+            return;
+        }
+        open(chooser.getSelectedFile());
+    }
+
+    /** A .d64 goes into the drive and LOAD"*",8,1 + RUN start it; a .prg is loaded and run. */
+    void open(File f) {
+        prefs.put(PREF_DIR, f.getAbsoluteFile().getParent());
+        try {
+            byte[] data = Files.readAllBytes(f.toPath());
+            if (f.getName().toLowerCase().endsWith(".d64")) {
+                if (!keepDiskChanges()) {
+                    return;
+                }
+                setDisk(new D64(data), f);
+                bootAnd(m -> m.type("LOAD\"*\",8,1\nRUN\n"), "");
+            } else {
+                loadAndRun(f.getName(), data);
+            }
+        } catch (IOException | RuntimeException ex) {
+            JOptionPane.showMessageDialog(frame, "Cannot load " + f.getName() + ":\n" + ex.getMessage(),
+                    "Open", JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
+    /** A fresh machine, boot, load, then RUN (BASIC) or SYS (machine code). */
+    void loadAndRun(String name, byte[] prg) {
+        bootAnd(m -> {
+            int start = m.loadPrg(prg);
+            m.type(start == 0x0801 ? "RUN\n" : "SYS" + start + "\n");
+        }, name);
+    }
+
+    private void bootAnd(java.util.function.Consumer<C64> then, String name) {
+        C64 m = new C64(roms[0], roms[1], roms[2]);
+        m.setDisk(disk);
+        synchronized (m) {
+            for (int i = 0; i < 150; i++) {
+                m.runFrame();               // boot: about 2.5 s
+            }
+            then.accept(m);
+        }
+        c64 = m;
+        programName = name;
+        shownFrame = -1;
+    }
+
+    // ------------------------------------------------------------------
+    // the disk drive
+    // ------------------------------------------------------------------
+
+    private void setDisk(D64 d, File f) {
+        disk = d;
+        diskFile = f;
+        c64.setDisk(d);
+    }
+
+    private void chooseDisk() {
+        if (!keepDiskChanges()) {
+            return;
+        }
+        JFileChooser chooser = chooser("C64 disk images (*.d64)", "d64");
         if (chooser.showOpenDialog(frame) != JFileChooser.APPROVE_OPTION) {
             return;
         }
         File f = chooser.getSelectedFile();
         prefs.put(PREF_DIR, f.getParent());
         try {
-            loadAndRun(f.getName(), Files.readAllBytes(f.toPath()));
+            setDisk(new D64(Files.readAllBytes(f.toPath())), f);
         } catch (IOException | RuntimeException ex) {
-            JOptionPane.showMessageDialog(frame, "Cannot load " + f.getName() + ":\n" + ex.getMessage(),
-                    "Load program", JOptionPane.ERROR_MESSAGE);
+            JOptionPane.showMessageDialog(frame, "Cannot read " + f.getName() + ":\n" + ex.getMessage(),
+                    "Insert disk", JOptionPane.ERROR_MESSAGE);
         }
     }
 
-    /** A fresh machine, boot, load, then RUN (BASIC) or SYS (machine code). */
-    void loadAndRun(String name, byte[] prg) {
-        C64 m = new C64(roms[0], roms[1], roms[2]);
-        synchronized (m) {
-            for (int i = 0; i < 150; i++) {
-                m.runFrame();               // boot: about 2.5 s
-            }
-            int start = m.loadPrg(prg);
-            if (start == 0x0801) {
-                m.type("RUN\n");
-            } else {
-                m.type("SYS" + start + "\n");
-            }
+    private void newDisk() {
+        if (!keepDiskChanges()) {
+            return;
         }
-        c64 = m;
-        programName = name;
-        shownFrame = -1;
+        String name = JOptionPane.showInputDialog(frame, "Name of the new disk (up to 16 characters):", "JEMU");
+        if (name == null) {
+            return;
+        }
+        name = name.trim().toUpperCase();
+        setDisk(D64.blank(name.length() > 16 ? name.substring(0, 16) : name, "01"), null);
+    }
+
+    /** Saves the disk image; true if saved. */
+    private boolean saveDisk() {
+        if (disk == null) {
+            JOptionPane.showMessageDialog(frame, "There is no disk in drive 8.", "Save disk",
+                    JOptionPane.INFORMATION_MESSAGE);
+            return false;
+        }
+        JFileChooser chooser = chooser("C64 disk images (*.d64)", "d64");
+        chooser.setSelectedFile(diskFile != null ? diskFile : new File(chooser.getCurrentDirectory(), "disk.d64"));
+        if (chooser.showSaveDialog(frame) != JFileChooser.APPROVE_OPTION) {
+            return false;
+        }
+        File f = chooser.getSelectedFile();
+        if (!f.getName().toLowerCase().endsWith(".d64")) {
+            f = new File(f.getParentFile(), f.getName() + ".d64");
+        }
+        try {
+            Files.write(f.toPath(), disk.getImage());
+            disk.setModified(false);
+            diskFile = f;
+            prefs.put(PREF_DIR, f.getParent());
+            return true;
+        } catch (IOException ex) {
+            JOptionPane.showMessageDialog(frame, "Cannot write " + f.getName() + ":\n" + ex.getMessage(),
+                    "Save disk", JOptionPane.ERROR_MESSAGE);
+            return false;
+        }
+    }
+
+    /** Before the disk leaves the drive: offer to save what the C64 wrote on it. */
+    private boolean keepDiskChanges() {
+        if (disk == null || !disk.isModified()) {
+            return true;
+        }
+        int answer = JOptionPane.showConfirmDialog(frame,
+                "The C64 has written to the disk in drive 8. Save the disk image?",
+                "Disk changed", JOptionPane.YES_NO_CANCEL_OPTION);
+        if (answer == JOptionPane.YES_OPTION) {
+            return saveDisk();
+        }
+        return answer == JOptionPane.NO_OPTION;
+    }
+
+    private void requestClose() {
+        if (keepDiskChanges()) {
+            frame.dispose();
+        }
     }
 
     private void paste() {
@@ -378,7 +555,18 @@ public class C64Viewer {
         StringBuilder sb = new StringBuilder("PAL");
         sb.append(fullSpeed ? " - full speed" : "");
         if (joystickPort > 0) {
-            sb.append(" - joystick in port ").append(joystickPort);
+            sb.append(" - joystick in port ").append(joystickPort)
+                    .append(joystickKeys == 0 ? " (keypad)" : " (Q W E / A S D / Y X C)");
+            if (!joystickActive) {
+                sb.append(" off - Cmd/Ctrl+J");
+            }
+        }
+        D64 d = disk;
+        if (d != null) {
+            sb.append(" - disk: ").append(diskFile != null ? diskFile.getName() : "new disk");
+            if (d.isModified()) {
+                sb.append(" (changed)");
+            }
         }
         if (!programName.isEmpty()) {
             sb.append(" - ").append(programName);
@@ -449,24 +637,51 @@ public class C64Viewer {
     }
 
     /** Numeric keypad: joystick bits (0 up, 1 down, 2 left, 3 right, 4 fire). */
-    private static final Map<Integer, Integer> JOYSTICK = Map.of(
+    private static final Map<Integer, Integer> JOYSTICK_KEYPAD = Map.of(
             KeyEvent.VK_NUMPAD8, 0x01, KeyEvent.VK_NUMPAD2, 0x02, KeyEvent.VK_NUMPAD4, 0x04,
             KeyEvent.VK_NUMPAD6, 0x08, KeyEvent.VK_NUMPAD7, 0x05, KeyEvent.VK_NUMPAD9, 0x09,
             KeyEvent.VK_NUMPAD1, 0x06, KeyEvent.VK_NUMPAD3, 0x0A, KeyEvent.VK_NUMPAD0, 0x10,
             KeyEvent.VK_NUMPAD5, 0x10);
+
+    /**
+     * The letter block for laptops: Q W E / A S D / Y X C (Z on an English
+     * keyboard), S and Space fire.
+     */
+    private static final Map<Integer, Integer> JOYSTICK_LETTERS = Map.ofEntries(
+            Map.entry(KeyEvent.VK_Q, 0x05), Map.entry(KeyEvent.VK_W, 0x01), Map.entry(KeyEvent.VK_E, 0x09),
+            Map.entry(KeyEvent.VK_A, 0x04), Map.entry(KeyEvent.VK_S, 0x10), Map.entry(KeyEvent.VK_D, 0x08),
+            Map.entry(KeyEvent.VK_Y, 0x06), Map.entry(KeyEvent.VK_Z, 0x06), Map.entry(KeyEvent.VK_X, 0x02),
+            Map.entry(KeyEvent.VK_C, 0x0A), Map.entry(KeyEvent.VK_SPACE, 0x10));
+
+    private void releaseJoystick() {
+        joystickDown.clear();
+        c64.setJoystick(1, 0x1F);
+        c64.setJoystick(2, 0x1F);
+    }
+
+    /** The joystick from all joystick keys held now (0 = pressed, as on the port). */
+    private void applyJoystick() {
+        Map<Integer, Integer> map = joystickKeys == 0 ? JOYSTICK_KEYPAD : JOYSTICK_LETTERS;
+        int bits = 0;
+        for (int k : joystickDown) {
+            bits |= map.getOrDefault(k, 0);
+        }
+        c64.setJoystick(joystickPort, 0x1F & ~bits);
+    }
 
     private boolean dispatchKey(KeyEvent e) {
         if (!frame.isActive() || e.isMetaDown() || (e.isControlDown() && e.getKeyCode() != KeyEvent.VK_CONTROL)) {
             return false;
         }
         int code = e.getKeyCode();
-        if (joystickPort > 0 && JOYSTICK.containsKey(code)) {
+        Map<Integer, Integer> joyMap = joystickKeys == 0 ? JOYSTICK_KEYPAD : JOYSTICK_LETTERS;
+        if (joystickPort > 0 && joystickActive && joyMap.containsKey(code)) {
             if (e.getID() == KeyEvent.KEY_PRESSED) {
-                joystickBits &= ~JOYSTICK.get(code);
+                joystickDown.add(code);
             } else if (e.getID() == KeyEvent.KEY_RELEASED) {
-                joystickBits |= JOYSTICK.get(code);
+                joystickDown.remove(code);
             }
-            c64.setJoystick(joystickPort, joystickBits);
+            applyJoystick();
             return true;
         }
         if (code == KeyEvent.VK_PAGE_UP) {
@@ -529,9 +744,7 @@ public class C64Viewer {
     private void releaseKeys() {
         heldKeys.clear();
         symbolKeys.clear();
-        joystickBits = 0x1F;
-        c64.setJoystick(1, 0x1F);
-        c64.setJoystick(2, 0x1F);
+        releaseJoystick();
         applyKeys();
     }
 
@@ -634,12 +847,7 @@ public class C64Viewer {
             }
             C64Viewer v = new C64Viewer(roms);
             if (args.length > 0) {
-                try {
-                    File f = new File(args[0]);
-                    v.loadAndRun(f.getName(), Files.readAllBytes(f.toPath()));
-                } catch (IOException ex) {
-                    JOptionPane.showMessageDialog(null, "Cannot read " + args[0]);
-                }
+                v.open(new File(args[0]));
             }
         });
     }

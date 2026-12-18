@@ -293,7 +293,7 @@ public class C64 {
     public void run(long minCycles) {
         long end = cycles + minCycles;
         while (cycles < end) {
-            cpu.runNextOpCode();
+            step();
         }
     }
 
@@ -301,9 +301,150 @@ public class C64 {
     public void runFrame() {
         long frame = vic.getFrames();
         while (vic.getFrames() == frame) {
-            cpu.runNextOpCode();
+            step();
         }
         feedKeyboardBuffer();
+    }
+
+    /** One instruction - or a LOAD or SAVE on the disk, done at once. */
+    private void step() {
+        int pc = cpu.getPC();
+        if (disk != null && (pc == KERNAL_LOAD || pc == KERNAL_SAVE) && readMap[0xF] == KERNAL
+                && (ram[0xBA] & 0xFF) == 8) {
+            if (pc == KERNAL_LOAD) {
+                diskLoad();
+            } else {
+                diskSave();
+            }
+            return;
+        }
+        cpu.runNextOpCode();
+    }
+
+    // ------------------------------------------------------------------
+    // disk drive 8: LOAD and SAVE of the KERNAL, served from a .d64 image
+    // ------------------------------------------------------------------
+
+    /** Where the vectors ILOAD (0330) and ISAVE (0332) point: the KERNAL's own LOAD and SAVE. */
+    private static final int KERNAL_LOAD = 0xF4A5;
+    private static final int KERNAL_SAVE = 0xF5ED;
+
+    private D64 disk;
+
+    /** Puts a disk into drive 8 (null: drive empty, LOAD goes to the KERNAL - and fails). */
+    public void setDisk(D64 disk) {
+        this.disk = disk;
+    }
+
+    public D64 getDisk() {
+        return disk;
+    }
+
+    private byte[] fileName() {
+        int len = ram[0xB7] & 0xFF;
+        int ptr = (ram[0xBB] & 0xFF) | ((ram[0xBC] & 0xFF) << 8);
+        byte[] name = new byte[len];
+        for (int i = 0; i < len; i++) {
+            name[i] = (byte) read(ptr + i);
+        }
+        return name;
+    }
+
+    /**
+     * LOAD from drive 8: A = 0 load (1 verify), secondary address in B9
+     * (0: to the address in C3/C4, 1: to the file's own address). "$" gives
+     * the directory as a BASIC program. Returns like the KERNAL: end
+     * address in X/Y and AE/AF, carry set and A = error on failure.
+     */
+    private void diskLoad() {
+        boolean verify = cpu.getA() != 0;
+        byte[] name = fileName();
+        ram[0x90] = 0;
+        if (name.length == 0) {
+            kernalReturn(8);                // MISSING FILE NAME
+            return;
+        }
+        byte[] data;
+        if (name.length == 1 && name[0] == '$') {
+            data = disk.directoryListing(0x0401);
+        } else {
+            D64.Entry e = disk.find(name);
+            if (e == null) {
+                kernalReturn(4);            // FILE NOT FOUND
+                return;
+            }
+            data = disk.read(e);
+            if (data.length < 2) {
+                kernalReturn(4);
+                return;
+            }
+        }
+        int start = (ram[0xB9] & 0xFF) == 0
+                ? (ram[0xC3] & 0xFF) | ((ram[0xC4] & 0xFF) << 8)
+                : (data[0] & 0xFF) | ((data[1] & 0xFF) << 8);
+        int end = start;
+        if (!verify) {
+            for (int i = 2; i < data.length && end < 0x10000; i++) {
+                ram[end++] = data[i];       // LOAD writes to the RAM below the ROMs
+            }
+        } else {
+            end = Math.min(0x10000, start + data.length - 2);
+        }
+        ram[0xAE] = (byte) end;
+        ram[0xAF] = (byte) (end >> 8);
+        ram[0x90] = 0x40;                   // status: end of file
+        cpu.setX(end & 0xFF);
+        cpu.setY((end >> 8) & 0xFF);
+        kernalReturn(0);
+    }
+
+    /** SAVE to drive 8: from (C1/C2) up to AE/AF, written into the image. */
+    private void diskSave() {
+        byte[] name = fileName();
+        ram[0x90] = 0;
+        if (name.length == 0) {
+            kernalReturn(8);
+            return;
+        }
+        int start = (ram[0xC1] & 0xFF) | ((ram[0xC2] & 0xFF) << 8);
+        int end = (ram[0xAE] & 0xFF) | ((ram[0xAF] & 0xFF) << 8);
+        // "@0:NAME" replaces; a drive number in front is allowed
+        int from = 0;
+        for (int i = 0; i < name.length; i++) {
+            if (name[i] == ':') {
+                from = i + 1;
+            }
+        }
+        name = Arrays.copyOfRange(name, from, name.length);
+        int len = Math.max(0, end - start);
+        byte[] data = new byte[len + 2];
+        data[0] = (byte) start;
+        data[1] = (byte) (start >> 8);
+        for (int i = 0; i < len; i++) {
+            data[i + 2] = ram[(start + i) & 0xFFFF];
+        }
+        if (!disk.write(name, 2, data)) {
+            ram[0x90] = (byte) 0x80;        // device error (disk full)
+        }
+        kernalReturn(0);
+    }
+
+    /** Back to the caller of LOAD/SAVE: carry and A as the KERNAL returns them. */
+    private void kernalReturn(int error) {
+        int sp = cpu.getS();
+        int lo = read(0x100 | ((sp + 1) & 0xFF));
+        int hi = read(0x100 | ((sp + 2) & 0xFF));
+        cpu.setS((sp + 2) & 0xFF);
+        cpu.setPC((((hi << 8) | lo) + 1) & 0xFFFF);
+        int p = cpu.getP() & ~0x01;
+        if (error != 0) {
+            p |= 0x01;
+            cpu.setA(error);
+        } else {
+            cpu.setA(0);
+        }
+        cpu.setP(p);
+        clock();                            // the hook takes a cycle, so time moves on
     }
 
     // ------------------------------------------------------------------
