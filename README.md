@@ -108,12 +108,14 @@ the same character on the C64. Enter = RETURN, Backspace = DEL, Home = CLR/HOME,
 cursor keys = CRSR, Esc = RUN/STOP, Page Up = RESTORE, F1-F8, Tab = CTRL,
 Alt/Option = Commodore key. *Machine → Joystick*: port 1 or 2, on the
 numeric keypad or - for laptops - on the letters Q W E / A S D / Y X C
-(S or Space = fire; Cmd/Ctrl+J switches the joystick keys off for typing).
+(S or Space = fire; Cmd/Ctrl+J switches the joystick keys off for typing,
+Cmd/Ctrl+Shift+J swaps port 1 and 2 - most games use port 2, some port 1).
 
 *File → Open and run* takes a `.prg` (loaded into a freshly started C64,
 then RUN or SYS) or a `.d64` disk image (put into drive 8, then
 `LOAD"*",8,1` and RUN). Drive 8 serves the KERNAL's LOAD and SAVE straight
-from the image: `LOAD"$",8` gives the directory, wildcards `*` and `?` work,
+from the image - with the KERNAL's own SEARCHING FOR / LOADING / SAVING
+lines, which many loaders count on: `LOAD"$",8` gives the directory, wildcards `*` and `?` work (DEL entries, often separator lines, are skipped),
 `SAVE"NAME",8` writes to the disk, *File → Save disk image* keeps it; there
 are also *Insert disk*, *Insert new empty disk* and *Eject*. Programs with
 their own fast loaders need a real 1541 and do not work yet.

@@ -132,6 +132,7 @@ public class C64 {
 
     /** The reset line: CPU, VIC, CIAs; the RAM stays. */
     public void reset() {
+        diskPhase = 0;
         vic.reset();
         cia1.reset();
         cia2.reset();
@@ -331,6 +332,29 @@ public class C64 {
 
     private D64 disk;
 
+    /**
+     * Where a LOAD/SAVE stands while the KERNAL prints its messages: the
+     * hook calls the KERNAL's own routines (SEARCHING FOR, LOADING, SAVING)
+     * with the hook address as return address and goes on when they return.
+     * Loaders rely on these lines: they move the cursor, and many programs
+     * print "RUN" exactly where the cursor lands after a LOAD.
+     */
+    private int diskPhase;
+    private static final int MSG_SEARCHING = 0xF5AF;
+    private static final int MSG_LOADING = 0xF5D2;
+    private static final int MSG_SAVING = 0xF68F;
+
+    /** Calls a KERNAL routine that returns (RTS) to the given address. */
+    private void callKernal(int routine, int returnTo) {
+        int sp = cpu.getS();
+        int r = returnTo - 1;
+        write(0x100 | sp, r >> 8);
+        write(0x100 | ((sp - 1) & 0xFF), r & 0xFF);
+        cpu.setS((sp - 2) & 0xFF);
+        cpu.setPC(routine);
+        clock();
+    }
+
     /** Puts a disk into drive 8 (null: drive empty, LOAD goes to the KERNAL - and fails). */
     public void setDisk(D64 disk) {
         this.disk = disk;
@@ -357,28 +381,37 @@ public class C64 {
      * address in X/Y and AE/AF, carry set and A = error on failure.
      */
     private void diskLoad() {
-        boolean verify = cpu.getA() != 0;
         byte[] name = fileName();
-        ram[0x90] = 0;
-        if (name.length == 0) {
-            kernalReturn(8);                // MISSING FILE NAME
+        if (diskPhase == 0) {
+            ram[0x93] = (byte) cpu.getA();  // verify flag, as the KERNAL keeps it
+            ram[0x90] = 0;
+            if (name.length == 0) {
+                kernalReturn(8);            // MISSING FILE NAME
+                return;
+            }
+            diskPhase = 1;
+            callKernal(MSG_SEARCHING, KERNAL_LOAD);
             return;
         }
+        boolean verify = ram[0x93] != 0;
         byte[] data;
         if (name.length == 1 && name[0] == '$') {
             data = disk.directoryListing(0x0401);
         } else {
             D64.Entry e = disk.find(name);
-            if (e == null) {
+            data = e == null ? null : disk.read(e);
+            if (data == null || data.length < 2) {
+                diskPhase = 0;
                 kernalReturn(4);            // FILE NOT FOUND
                 return;
             }
-            data = disk.read(e);
-            if (data.length < 2) {
-                kernalReturn(4);
-                return;
-            }
         }
+        if (diskPhase == 1) {
+            diskPhase = 2;
+            callKernal(MSG_LOADING, KERNAL_LOAD);
+            return;
+        }
+        diskPhase = 0;
         int start = (ram[0xB9] & 0xFF) == 0
                 ? (ram[0xC3] & 0xFF) | ((ram[0xC4] & 0xFF) << 8)
                 : (data[0] & 0xFF) | ((data[1] & 0xFF) << 8);
@@ -406,6 +439,12 @@ public class C64 {
             kernalReturn(8);
             return;
         }
+        if (diskPhase == 0) {
+            diskPhase = 3;
+            callKernal(MSG_SAVING, KERNAL_SAVE);
+            return;
+        }
+        diskPhase = 0;
         int start = (ram[0xC1] & 0xFF) | ((ram[0xC2] & 0xFF) << 8);
         int end = (ram[0xAE] & 0xFF) | ((ram[0xAF] & 0xFF) << 8);
         // "@0:NAME" replaces; a drive number in front is allowed

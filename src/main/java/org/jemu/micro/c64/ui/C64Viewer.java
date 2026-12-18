@@ -275,8 +275,18 @@ public class C64Viewer {
             joyKeys.add(item);
             joystick.add(item);
         }
+        JMenuItem swap = new JMenuItem("Swap port 1 and 2");
+        swap.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_J, menuKey | KeyEvent.SHIFT_DOWN_MASK));
+        swap.addActionListener(e -> {
+            joystickPort = joystickPort == 2 ? 1 : 2;
+            prefs.putInt(PREF_JOY, joystickPort);
+            releaseJoystick();
+            frame.setJMenuBar(createMenu());        // show the new choice
+            frame.validate();
+        });
+        joystick.add(swap);
         joystick.addSeparator();
-        JCheckBoxMenuItem active = new JCheckBoxMenuItem("Joystick keys active (off: they type)", true);
+        JCheckBoxMenuItem active = new JCheckBoxMenuItem("Joystick keys active (off: they type)", joystickActive);
         active.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_J, menuKey));
         active.addActionListener(e -> {
             joystickActive = active.isSelected();
@@ -300,7 +310,8 @@ public class C64Viewer {
                 + "Joystick (Machine > Joystick): in port 1 or 2, on the numeric keypad\n"
                 + "(8 4 6 2, 7 9 1 3 diagonal, 0 or 5 = fire) or on the letters\n"
                 + "Q W E / A S D / Y X C (S or Space = fire). Cmd/Ctrl+J switches the\n"
-                + "joystick keys off and on, e.g. to type a name.\n\n"
+                + "joystick keys off and on, e.g. to type a name; Cmd/Ctrl+Shift+J swaps\n"
+                + "port 1 and 2 (most games use port 2, some - e.g. River Raid - port 1).\n\n"
                 + "Edit > Paste types the text on the clipboard - handy for BASIC listings.\n\n"
                 + "Disks (.d64) in drive 8: LOAD\"$\",8 and LIST show the directory,\n"
                 + "LOAD\"NAME\",8 (or \"*\" for the first file) and RUN start a program,\n"

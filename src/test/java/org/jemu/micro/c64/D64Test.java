@@ -108,6 +108,10 @@ public class D64Test {
         text = c.getScreenText();
         assertTrue(text.contains("\nHALLO VON DISKETTE"), text);
         assertTrue(text.contains("?FILE NOT FOUND  ERROR"), text);
+        // the KERNAL's own messages, as on a real drive
+        String lines = text.replaceAll(" +\n", "\n");
+        assertTrue(lines.contains("SEARCHING FOR HAL*\nLOADING\n"), text);
+        assertTrue(lines.contains("SEARCHING FOR NIX\n?FILE NOT FOUND"), text);
         assertTrue(c.getDisk().isModified());
     }
 
@@ -151,5 +155,40 @@ public class D64Test {
             C64Test.frames(c, 100);
             assertFalse(c.getScreenText().contains("ERROR"), name + ":\n" + c.getScreenText());
         }
+    }
+
+    /**
+     * Separator lines in the directory are DEL entries: LOAD"*" takes the
+     * first real file, as the 1541 does.
+     */
+    @Test
+    public void starSkipsDelEntries() {
+        D64 d = D64.blank("X", "01");
+        d.write(p("----------------"), 0, new byte[] {0});       // type 0 = DEL
+        d.write(p("GAME"), 2, new byte[] {1, 8, 7});
+        assertEquals("GAME", d.find(p("*")).name());
+    }
+
+    /**
+     * Loaders print LOAD"..." and RUN on the screen and let RETURNs from the
+     * keyboard buffer execute them: RUN must be where the cursor lands after
+     * the SEARCHING/LOADING lines.
+     */
+    @Test
+    public void loaderTrickWithRun() throws IOException {
+        C64 c = C64Test.boot();
+        D64 d = D64.blank("X", "01");
+        // the game: 10 PRINT "LOADED AND RUN"
+        d.write(p("GAME"), 2, new byte[] {0x01, 0x08, 0x15, 0x08, 0x0A, 0x00, (byte) 0x99, 0x22,
+            'L', 'O', 'A', 'D', 'E', 'D', ' ', 'A', 'N', 'D', ' ', 'R', 'U', 'N', 0x22, 0, 0, 0});
+        c.setDisk(d);
+        // clear screen, LOAD line in row 0, RUN in row 5 (below SEARCHING, LOADING, READY.), home, RETURN x 2
+        type(c, "Q$=CHR$(34)\nPRINT CHR$(147)\"LOAD\"Q$\"GAME\"Q$\",8\":PRINT:PRINT:PRINT:PRINT:PRINT\"RUN\"\n");
+        c.type("\u0013\n\n".replace('\u0013', (char) 0x13));
+        while (c.isTyping()) {
+            c.runFrame();
+        }
+        C64Test.frames(c, 50);
+        assertTrue(c.getScreenText().contains("\nLOADED AND RUN"), c.getScreenText());
     }
 }

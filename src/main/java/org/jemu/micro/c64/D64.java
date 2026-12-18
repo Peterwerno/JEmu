@@ -174,7 +174,8 @@ public class D64 {
      */
     public Entry find(byte[] pattern) {
         for (Entry e : directory()) {
-            if ((e.type() & 0x80) != 0 && matches(pattern, e.rawName())) {
+            // closed files only, and no DEL entries (often used as separator lines)
+            if ((e.type() & 0x80) != 0 && (e.type() & 7) != 0 && matches(pattern, e.rawName())) {
                 return e;
             }
         }
