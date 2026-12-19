@@ -73,7 +73,8 @@ import org.jemu.micro.uc2000.tools.UC2000Asm;
  * 3 / Space = TRANSMIT, 4 / Right = right button (SELECT),
  * + / - = contrast (like the CNT key of the UC-2200 keyboard).
  *
- * Requires UC2000.rom in src/main/resources.
+ * Needs the firmware UC2000.rom (6 KB): from the class path
+ * (src/main/resources), or a file the user chooses once.
  *
  * @author Peter Werno
  */
@@ -618,18 +619,67 @@ public class UC2000Viewer {
         }
     }
 
+    private static final String PREF_ROM = "romFile";
+    private static final int ROM_SIZE = 6144;
+
+    /**
+     * The firmware from the file chosen before, or asks for it (once: the
+     * path is remembered). Returns null if the user cancels.
+     */
+    static byte[] chooseRom() {
+        java.util.prefs.Preferences p = java.util.prefs.Preferences.userNodeForPackage(UC2000Viewer.class);
+        String saved = p.get(PREF_ROM, null);
+        if (saved != null) {
+            try {
+                byte[] r = Files.readAllBytes(Path.of(saved));
+                if (r.length == ROM_SIZE) {
+                    return r;
+                }
+            } catch (IOException ex) {
+                // ask again
+            }
+        }
+        JOptionPane.showMessageDialog(null,
+                "The firmware of the watch (UC2000.rom, 6 KB) is not part of JEmu.\n"
+                + "It is in the folder assets of the Emulator2000 project:\n"
+                + "https://github.com/azya52/Emulator2000\n\n"
+                + "Please choose the file - JEmu remembers it.",
+                "Seiko UC-2000", JOptionPane.INFORMATION_MESSAGE);
+        JFileChooser chooser = new JFileChooser(System.getProperty("user.home"));
+        chooser.setFileFilter(new FileNameExtensionFilter("ROM images (*.rom, *.bin)", "rom", "bin"));
+        while (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) {
+            File f = chooser.getSelectedFile();
+            try {
+                byte[] r = Files.readAllBytes(f.toPath());
+                if (r.length == ROM_SIZE) {
+                    p.put(PREF_ROM, f.getAbsolutePath());
+                    return r;
+                }
+                JOptionPane.showMessageDialog(null, f.getName() + " has " + r.length
+                        + " bytes; the UC-2000 firmware has " + ROM_SIZE + ".", "Seiko UC-2000",
+                        JOptionPane.ERROR_MESSAGE);
+            } catch (IOException ex) {
+                JOptionPane.showMessageDialog(null, "Cannot read " + f.getName() + ":\n" + ex.getMessage(),
+                        "Seiko UC-2000", JOptionPane.ERROR_MESSAGE);
+            }
+        }
+        return null;
+    }
+
     public static void main(String[] args) throws Exception {
         UC2000SoundBeeper sound = new UC2000SoundBeeper();
         UC2000Watch watch = UC2000Watch.fromClasspath(sound);
         if (watch == null) {
-            sound.close();
-            JOptionPane.showMessageDialog(null,
-                    "UC2000.rom not found.\nPlease copy it to src/main/resources (see README).",
-                    "JEmu", JOptionPane.ERROR_MESSAGE);
-            return;
+            byte[] rom = chooseRom();
+            if (rom == null) {
+                sound.close();
+                return;
+            }
+            watch = new UC2000Watch(rom, sound);
         }
+        UC2000Watch w = watch;
         SwingUtilities.invokeLater(() -> {
-            UC2000Viewer viewer = new UC2000Viewer(watch);
+            UC2000Viewer viewer = new UC2000Viewer(w);
             viewer.onClose = sound::close;
             viewer.show();
         });

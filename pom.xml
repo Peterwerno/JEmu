@@ -6,11 +6,11 @@
 
     <groupId>org.jemu</groupId>
     <artifactId>jemu</artifactId>
-    <version>0.2.0-SNAPSHOT</version>
+    <version>${revision}</version>
     <packaging>jar</packaging>
 
     <name>JEmu</name>
-    <description>Java-based emulator for retro CPUs and devices (Z80, Intel 4004, Seiko UC-2000)</description>
+    <description>Java-based emulator for retro hardware: Seiko UC-2000, Busicom 141-PF (Intel 4004), Sinclair ZX81 (Z80), MOS KIM-1 and Commodore 64 (6502)</description>
     <url>https://github.com/Peterwerno/JEmu</url>
 
     <licenses>
@@ -21,6 +21,8 @@
     </licenses>
 
     <properties>
+        <!-- the version; packaging/package.sh sets it from the release tag (-Drevision=1.2.3) -->
+        <revision>1.0.0-SNAPSHOT</revision>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <maven.compiler.release>26</maven.compiler.release>
         <!-- Main class used by NetBeans "Run Project" and by mvn exec:java -->
@@ -63,6 +65,8 @@
                     <archive>
                         <manifest>
                             <mainClass>${exec.mainClass}</mainClass>
+                            <!-- Implementation-Version: shown in the title of the start window -->
+                            <addDefaultImplementationEntries>true</addDefaultImplementationEntries>
                         </manifest>
                     </archive>
                 </configuration>
@@ -119,4 +123,25 @@
             </plugin>
         </plugins>
     </build>
+
+    <profiles>
+        <!-- mvn -Prelease package: the jar for the downloads (packaging/package.sh).
+             The ROMs you keep in src/main/resources for yourself (*.rom, kim1/, c64/)
+             are not ours to distribute and stay out of it. -->
+        <profile>
+            <id>release</id>
+            <build>
+                <resources>
+                    <resource>
+                        <directory>src/main/resources</directory>
+                        <excludes>
+                            <exclude>**/*.rom</exclude>
+                            <exclude>kim1/**</exclude>
+                            <exclude>c64/**</exclude>
+                        </excludes>
+                    </resource>
+                </resources>
+            </build>
+        </profile>
+    </profiles>
 </project>

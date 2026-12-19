@@ -78,7 +78,7 @@ public final class JEmu {
 
     public static final List<Emulator> EMULATORS = List.of(
         new Emulator("uc2000", "Seiko UC-2000",
-                "Wrist computer (1984) with its original firmware and 19 games",
+                "Wrist computer (1984) with its original firmware and 19 games (firmware not included)",
                 "org.jemu.micro.uc2000.ui.UC2000Viewer"),
         new Emulator("busicom", "Busicom 141-PF",
                 "Printing calculator (1971) - the first microprocessor program, on an Intel 4004",
@@ -90,7 +90,7 @@ public final class JEmu {
                 "6502 single-board computer (1976) - LED display, hex keypad, monitor in ROM (ROMs not included)",
                 "org.jemu.micro.kim1.ui.KIM1Viewer"),
         new Emulator("c64", "Commodore 64",
-                "Home computer (1982) - VIC-II, two CIAs, BASIC V2, loads .prg programs (ROMs not included)",
+                "Home computer (1982) - VIC-II, SID, two CIAs, .prg and .d64, 6502 assembler (ROMs not included)",
                 "org.jemu.micro.c64.ui.C64Viewer"),
         new Emulator("cpm", "CP/M machine",
                 "Z80 with 64 KB RAM and a terminal - runs CP/M console programs such as ZEXALL",
@@ -154,7 +154,8 @@ public final class JEmu {
 
     private static void showChooser() {
         Preferences prefs = Preferences.userNodeForPackage(JEmu.class);
-        JFrame frame = new JFrame("JEmu");
+        String version = JEmu.class.getPackage().getImplementationVersion();
+        JFrame frame = new JFrame(version == null ? "JEmu" : "JEmu " + version);
         frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);     // ends all emulators too
 
         JList<Emulator> list = new JList<>(EMULATORS.toArray(new Emulator[0]));

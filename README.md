@@ -4,12 +4,32 @@ Website: https://jemu.org (UC-2000 games with screenshots and downloads)
 
 This project is a Java-based emulator for various retro computer systems from Z80 and 6502 processor-based models such as the Sinclair or Commodore computers to some very special items such as 1980s digital watches, etc.
 
+## Download
+
+Ready-to-run downloads are on the [releases page](https://github.com/Peterwerno/JEmu/releases/latest):
+`JEmu-macOS.dmg` (Apple silicon), `JEmu-Windows.zip`, `JEmu-Linux.tar.gz` - each with its own Java
+runtime - and `jemu.jar` for any system with Java 26 (`java -jar jemu.jar`). The ROMs of the
+machines are not included (apart from the Busicom's program); JEmu asks for them the first time
+and remembers where they are. The app is not signed: on macOS the first start needs *System
+Settings → Privacy & Security → Open Anyway*.
+
+### Making a release
+
+    git tag v1.0.0 && git push origin v1.0.0
+
+The workflow `.github/workflows/release.yml` builds the downloads on macOS, Windows and Linux with
+`packaging/package.sh` (Maven profile `release`, which leaves the ROMs out, and `jpackage`) and
+creates the GitHub release with the text from `packaging/release-notes.md`. *Run workflow* on the
+Actions page builds them without a release. `packaging/package.sh` also works locally (JDK 26 with
+`jpackage`); the results are in `target/dist`. The version comes from the tag; in `pom.xml` it is
+the property `revision`.
+
 ## Building and running
 
 The project is built with Maven and targets Java 26.
 
 ```
-mvn package                 # compile and build target/jemu-0.2.0-SNAPSHOT.jar
+mvn package                 # compile and build target/jemu-1.0.0-SNAPSHOT.jar
 mvn exec:java               # start the Seiko UC-2000 emulator (needs UC2000.rom)
 ```
 
