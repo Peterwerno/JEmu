@@ -8,10 +8,12 @@ Emulators for retro hardware, ready to run - no Java installation needed:
 | **jemu.jar** | any system with Java 26 (also Intel Macs): `java -jar jemu.jar` |
 
 **Included:** Seiko UC-2000 with 19 games, Busicom 141-PF (with its program), Sinclair ZX81,
-MOS KIM-1, Commodore 64, a CP/M machine - with debuggers and assemblers for the 6502,
+Sinclair ZX Spectrum 48K, MOS KIM-1, Commodore 64, a CP/M machine - with debuggers and assemblers for the 6502,
 the Intel 4004 and the UC-2000. More at https://jemu.org
 
-**ROMs:** apart from the Busicom's program, the firmware of these machines is not ours to
+**ROMs:** the ZX Spectrum ROM is included (Amstrad have kindly given their permission for the
+redistribution of their copyrighted material but retain that copyright). Apart from that and
+the Busicom's program, the firmware of these machines is not ours to
 give away. JEmu asks for the file (or folder) the first time and remembers it:
 the UC-2000 firmware is in the `assets` folder of
 [Emulator2000](https://github.com/azya52/Emulator2000), the C64 ROMs in the

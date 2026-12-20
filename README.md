@@ -35,7 +35,7 @@ mvn exec:java               # start the Seiko UC-2000 emulator (needs UC2000.rom
 
 In NetBeans (or any other IDE with Maven support) simply open the folder
 containing `pom.xml` as a project; *Run Project* starts `org.jemu.JEmu`, a window to choose the
-emulator (Seiko UC-2000, Busicom 141-PF, Sinclair ZX81, KIM-1, Commodore 64, CP/M machine). It
+emulator (Seiko UC-2000, Busicom 141-PF, Sinclair ZX81, ZX Spectrum 48K, KIM-1, Commodore 64, CP/M machine). It
 remembers the last choice. An argument starts an emulator directly, e.g.
 `java -cp target/classes org.jemu.JEmu uc2000` (`--list` shows all); in NetBeans put the id into
 *Project Properties → Run → Arguments*.
@@ -51,6 +51,7 @@ Packages:
 | `org.jemu.micro.kim1` | MOS KIM-1: `KIM1`, `MOS6530` (RRIOT), `KIM1Program` (paper tape, Intel HEX), `ui.KIM1Viewer` |
 | `org.jemu.micro.c64` | Commodore 64: `C64` (memory map, bus, keyboard), `VIC6569` (VIC-II, PAL), `MOS6526` (CIA), `SID6581` (sound), `D64` (disk images), `ui.C64Viewer` |
 | `org.jemu.micro.zx81` | Sinclair ZX81: `ZX81` (machine with ULA), `ZX81Tape` (cassette), `ui.ZX81Viewer` |
+| `org.jemu.micro.spectrum` | Sinclair ZX Spectrum 48K: `ZXSpectrum` (machine with ULA, contended memory, beeper), `SpectrumTape` (.tap, tape signal), `SpectrumSnapshot` (.z80, .sna), `ui.SpectrumViewer`, `ui.SpectrumKeyboard` |
 | `org.jemu.micro.z80.cpm` | CP/M machine: `CpmRunner` (runs .COM console programs), `ui.CpmViewer` (window with terminal) |
 | `org.jemu.micro.i4004` | Intel 4004 with the MCS-4 chips around it (ROMs 4001, RAMs 4002), debugger |
 | `org.jemu.micro.i4004.tools` | 4004 assembler `I4004Asm`, disassembler `I4004Disasm`, symbol files |
@@ -256,6 +257,38 @@ Copy it to `src/main/resources` as `zx81.rom` or as `zx81.edition1.rom`,
 `zx81.edition2.rom`, `zx81.edition3.rom` (all three are offered in the
 menu), or choose the file when the window asks for it. Without a ROM the
 ZX81 tests are skipped.
+
+## Sinclair ZX Spectrum 48K
+
+`JEmu spectrum` starts a ZX Spectrum 48K (Z80 at 3.5 MHz). The ULA is
+emulated T-state by T-state: 224 T-states per line, 312 lines, 69,888 per
+frame, the interrupt at the start of each frame, contended memory (the CPU
+waits while the ULA reads the screen at 0x4000-0x7FFF), the floating bus, a
+border that changes in the middle of a line (raster effects and the loading
+stripes are visible) and the beeper (port FE bit 4) filtered down to 44.1 kHz.
+
+*File → Open* takes a tape (.tap) or a snapshot (.z80 versions 1-3 or .sna,
+48K only). For a tape JEmu resets the machine, types `LOAD ""` and the game
+loads: with *Tape → Fast load* (default) the ROM's LD-BYTES routine is
+skipped and each block is copied into memory at once; without it the tape
+is played as a real signal (pilot tone, sync, bits with the ROM's timings,
+stripes and noise included - JEmu runs at full speed while it plays).
+`SAVE` writes blocks that JEmu offers to store as a .tap file; *File → Save
+snapshot* stores the machine as .z80 or .sna.
+
+Keys: letters, digits, Enter and Space as on the Spectrum; Shift = CAPS
+SHIFT, Ctrl = SYMBOL SHIFT, Tab = extended mode; symbols such as `"` `$` `(`
+`+` `=` as on the PC keyboard; Backspace = DELETE, Esc = BREAK. The cursor
+keys are a Kempston joystick (fire = Alt) or, with the joystick switched off
+in the *Machine* menu, CAPS SHIFT + 5..8. *View → Spectrum keyboard*
+(Cmd/Ctrl+K) shows the original keyboard with all keywords and symbols;
+its keys can be clicked. *Machine*: reset (F12), pause (F5), real speed or
+full speed, sound.
+
+The ROM is included (`src/main/resources/zxspectrum/spectrum48.bin`):
+Amstrad have kindly given their permission for the redistribution of their
+copyrighted material but retain that copyright. It is not covered by the
+LGPL; see `zxspectrum/README.txt`.
 
 ## Busicom 141-PF
 
