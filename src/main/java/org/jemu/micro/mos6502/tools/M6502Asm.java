@@ -764,6 +764,9 @@ public final class M6502Asm {
 
     private void emit(int b) {
         requirePc();
+        if (this.pc > 0xFFFF) {
+            throw new AsmError("the program runs past $FFFF");
+        }
         if (this.pass == 2) {
             if (this.memory[this.pc] >= 0) {
                 throw new AsmError(String.format("address $%04X is written twice", this.pc));
@@ -771,11 +774,7 @@ public final class M6502Asm {
             this.memory[this.pc] = b & 0xFF;
         }
         this.written++;
-        this.pc++;
-        if (this.pc > 0xFFFF) {
-            this.pc = 0;
-            throw new AsmError("the program runs past $FFFF");
-        }
+        this.pc++;                      // may become 10000: the last byte was at FFFF
     }
 
     // ------------------------------------------------------------------

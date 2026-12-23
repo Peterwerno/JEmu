@@ -62,7 +62,9 @@ import javax.swing.filechooser.FileNameExtensionFilter;
 
 import org.jemu.micro.c64.C64;
 import org.jemu.micro.c64.C64.Key;
+import org.jemu.micro.c64.Cartridge;
 import org.jemu.micro.c64.D64;
+import org.jemu.micro.c64.T64;
 import org.jemu.micro.c64.SID6581;
 import org.jemu.micro.mos6502.M6502Debugger;
 import org.jemu.micro.mos6502.M6502Symbols;
@@ -130,6 +132,8 @@ public class C64Viewer {
     /** The disk in drive 8 and the file it came from (null: new, not saved yet). */
     private D64 disk;
     private File diskFile;
+    /** The cartridge in the expansion port, or null; it stays in through resets and power cycles. */
+    private Cartridge cartridge;
     private volatile boolean soundOn;
     private SourceDataLine audio;
     private final short[] samples = new short[8192];
@@ -185,7 +189,7 @@ public class C64Viewer {
         JMenuBar bar = new JMenuBar();
 
         JMenu file = new JMenu("File");
-        JMenuItem load = new JMenuItem("Open and run (.prg, .d64 disk or .asm source)...");
+        JMenuItem load = new JMenuItem("Open and run (.prg, .t64, .d64, .crt cartridge or .asm)...");
         load.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_O, menuKey));
         load.addActionListener(e -> chooseProgram());
         file.add(load);
@@ -194,7 +198,7 @@ public class C64Viewer {
         again.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_R, menuKey));
         again.addActionListener(e -> assembleAgain());
         file.add(again);
-        JMenuItem savePrg = new JMenuItem("Save assembled program as .prg...");
+        JMenuItem savePrg = new JMenuItem("Save assembled program (.prg, or .crt for a cartridge)...");
         savePrg.addActionListener(e -> saveAssembled());
         file.add(savePrg);
         file.addSeparator();
@@ -209,6 +213,14 @@ public class C64Viewer {
         save.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_S, menuKey));
         save.addActionListener(e -> saveDisk());
         file.add(save);
+        JMenuItem pull = new JMenuItem("Remove cartridge");
+        pull.setEnabled(cartridge != null);
+        pull.addActionListener(e -> {
+            cartridge = null;
+            frame.setJMenuBar(createMenu());
+            frame.validate();
+            powerCycle();
+        });
         JMenuItem eject = new JMenuItem("Eject disk");
         eject.addActionListener(e -> {
             if (keepDiskChanges()) {
@@ -216,6 +228,7 @@ public class C64Viewer {
             }
         });
         file.add(eject);
+        file.add(pull);
         file.addSeparator();
         JMenuItem close = new JMenuItem("Close");
         close.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_W, menuKey));
@@ -237,23 +250,26 @@ public class C64Viewer {
             examples.add(item);
         }
         examples.addSeparator();
-        JMenuItem raster = new JMenuItem("RASTER BARS - assembler: colour bars with the raster interrupt");
-        raster.addActionListener(e -> runAsmExample());
-        examples.add(raster);
-        JMenuItem rasterSource = new JMenuItem("Save its source (rasterbars.asm) to change it...");
-        rasterSource.addActionListener(e -> {
-            File f = AsmDialogs.saveResource(frame, ASM_EXAMPLE, "rasterbars.asm",
-                    new File(prefs.get(PREF_DIR, System.getProperty("user.home"))));
-            if (f != null) {
-                prefs.put(PREF_DIR, f.getAbsoluteFile().getParent());
-                sourceFile = f;
-                frame.setJMenuBar(createMenu());
-                frame.validate();
-                JOptionPane.showMessageDialog(frame, "Saved " + f.getName() + ".\nChange it in any editor, then "
-                        + "File > Assemble again and run (Cmd/Ctrl+R).", "Assembler", JOptionPane.INFORMATION_MESSAGE);
-            }
-        });
-        examples.add(rasterSource);
+        for (String[] ex : ASM_EXAMPLES) {
+            JMenuItem run = new JMenuItem(ex[3]);
+            run.addActionListener(e -> runAsmExample(ex));
+            examples.add(run);
+            JMenuItem source = new JMenuItem("Save its source (" + ex[1] + ") to change it...");
+            source.addActionListener(e -> {
+                File f = AsmDialogs.saveResource(frame, ex[0], ex[1],
+                        new File(prefs.get(PREF_DIR, System.getProperty("user.home"))));
+                if (f != null) {
+                    prefs.put(PREF_DIR, f.getAbsoluteFile().getParent());
+                    sourceFile = f;
+                    frame.setJMenuBar(createMenu());
+                    frame.validate();
+                    JOptionPane.showMessageDialog(frame, "Saved " + f.getName() + ".\nChange it in any editor, then "
+                            + "File > Assemble again and run (Cmd/Ctrl+R).", "Assembler",
+                            JOptionPane.INFORMATION_MESSAGE);
+                }
+            });
+            examples.add(source);
+        }
         examples.addSeparator();
         JMenuItem demoDisk = new JMenuItem("Insert the demo disk (LOAD\"$\",8 shows it)");
         demoDisk.addActionListener(e -> {
@@ -396,6 +412,8 @@ public class C64Viewer {
                 + "as it was - but fast loaders and copy protections work; while the drive\n"
                 + "motor runs, JEmu goes at full speed (can be switched off). Without it,\n"
                 + "LOAD and SAVE are served at once (needs no 1541 ROM).\n"
+                + "Cartridges (.crt) start by themselves and stay in through resets until\n"
+                + "File > Remove cartridge. Tape archives (.t64): the first program runs.\n"
                 + "Cmd/Ctrl+P pause, F12 reset.",
                 "C64 keyboard", JOptionPane.INFORMATION_MESSAGE));
         help.add(keys);
@@ -489,6 +507,10 @@ public class C64Viewer {
         C64 m = new C64(roms[0], roms[1], roms[2]);
         if (realDrive && rom1541 != null) {
             m.setDrive(rom1541);
+        }
+        if (cartridge != null) {
+            m.setCartridge(cartridge);
+            m.reset();
         }
         return m;
     }
@@ -588,8 +610,8 @@ public class C64Viewer {
     }
 
     private void chooseProgram() {
-        JFileChooser chooser = chooser("C64 programs, disks and sources (*.prg, *.d64, *.asm)",
-                "prg", "d64", "asm", "s", "a65", "src");
+        JFileChooser chooser = chooser("C64 programs, tapes, disks, cartridges and sources "
+                + "(*.prg, *.t64, *.d64, *.crt, *.asm)", "prg", "t64", "d64", "crt", "asm", "s", "a65", "src");
         if (chooser.showOpenDialog(frame) != JFileChooser.APPROVE_OPTION) {
             return;
         }
@@ -601,7 +623,12 @@ public class C64Viewer {
         prefs.put(PREF_DIR, f.getAbsoluteFile().getParent());
         try {
             byte[] data = Files.readAllBytes(f.toPath());
-            if (f.getName().toLowerCase().endsWith(".d64")) {
+            String lower = f.getName().toLowerCase();
+            if (lower.endsWith(".crt") || Cartridge.isCrt(data)) {
+                insertCartridge(Cartridge.load(data), f.getName());
+            } else if (lower.endsWith(".t64")) {
+                openTape(T64.load(data), f.getName());
+            } else if (lower.endsWith(".d64")) {
                 if (!keepDiskChanges()) {
                     return;
                 }
@@ -623,6 +650,33 @@ public class C64Viewer {
         }
     }
 
+    /** Plugs the cartridge in and switches on: it starts by itself. */
+    private void insertCartridge(Cartridge cart, String fileName) {
+        cartridge = cart;
+        programSymbols.clear();
+        frame.setJMenuBar(createMenu());
+        frame.validate();
+        powerCycle();
+        programName = cart.getName().isEmpty() ? fileName : cart.getName();
+    }
+
+    /**
+     * A .t64 archive: its first program is loaded and run; with more than one
+     * program all of them go on a disk in drive 8, for loaders that want more.
+     */
+    private void openTape(T64 tape, String fileName) {
+        java.util.List<T64.Entry> entries = tape.getEntries();
+        if (entries.size() > 1) {
+            if (!keepDiskChanges()) {
+                return;
+            }
+            setDisk(tape.toDisk(), null);
+        }
+        programSymbols.clear();
+        T64.Entry first = entries.get(0);
+        loadAndRun(first.name().isEmpty() ? fileName : first.name(), first.toPrg());
+    }
+
     /** A fresh machine, boot, load, then RUN (BASIC) or SYS (machine code). */
     void loadAndRun(String name, byte[] prg) {
         bootAnd(m -> {
@@ -635,7 +689,13 @@ public class C64Viewer {
     // the assembler
     // ------------------------------------------------------------------
 
-    private static final String ASM_EXAMPLE = "/c64-examples/rasterbars.asm";
+    /** Assembler examples: resource, file name, program name, menu text. */
+    private static final String[][] ASM_EXAMPLES = {
+        {"/c64-examples/rasterbars.asm", "rasterbars.asm", "RASTER BARS",
+            "RASTER BARS - assembler: colour bars with the raster interrupt"},
+        {"/c64-examples/cartridge.asm", "cartridge.asm", "JEMU CARTRIDGE",
+            "JEMU CARTRIDGE - assembler: your own module in the expansion port"},
+    };
     /** The source of File > Assemble again. */
     private File sourceFile;
     private M6502Asm.Result assembled;
@@ -656,6 +716,13 @@ public class C64Viewer {
             return false;
         }
         assembled = r;
+        byte[] cart = cartridgeImage(r);
+        if (cart != null) {
+            String title = name.replaceFirst("\\.[^.]*$", "").toUpperCase(java.util.Locale.ROOT);
+            insertCartridge(Cartridge.load(Cartridge.toCrt(title, cart)), name);
+            r.addTo(programSymbols);
+            return true;
+        }
         programSymbols.clear();
         r.addTo(programSymbols);
         bootAnd(m -> {
@@ -682,12 +749,29 @@ public class C64Viewer {
         }
     }
 
-    private void runAsmExample() {
+    private void runAsmExample(String[] example) {
         try {
-            assembleAndRun(AsmDialogs.resourceText(ASM_EXAMPLE), "RASTER BARS");
+            assembleAndRun(AsmDialogs.resourceText(example[0]), example[2]);
         } catch (IOException ex) {
             JOptionPane.showMessageDialog(frame, ex.getMessage(), "Examples", JOptionPane.ERROR_MESSAGE);
         }
+    }
+
+    /**
+     * The ROM of a cartridge if the program is one: it starts at 8000 with
+     * "CBM80" at 8004 and fits into 8 or 16 KB; otherwise null.
+     */
+    static byte[] cartridgeImage(M6502Asm.Result r) {
+        byte[] code = r.getBytes();
+        byte[] cbm80 = {(byte) 0xC3, (byte) 0xC2, (byte) 0xCD, 0x38, 0x30};
+        if (r.getStart() != 0x8000 || r.getEnd() > 0xC000 || code.length < 9
+                || !java.util.Arrays.equals(java.util.Arrays.copyOfRange(code, 4, 9), cbm80)) {
+            return null;
+        }
+        byte[] rom = new byte[code.length > 0x2000 ? 0x4000 : 0x2000];
+        java.util.Arrays.fill(rom, (byte) 0xFF);          // an erased EPROM
+        System.arraycopy(code, 0, rom, 0, code.length);
+        return rom;
     }
 
     private void saveAssembled() {
@@ -696,14 +780,22 @@ public class C64Viewer {
                     JOptionPane.INFORMATION_MESSAGE);
             return;
         }
-        JFileChooser chooser = chooser("C64 programs (*.prg)", "prg");
-        String base = sourceFile == null ? "program" : sourceFile.getName().replaceFirst("\\.[^.]*$", "");
-        chooser.setSelectedFile(new File(chooser.getCurrentDirectory(), base + ".prg"));
+        byte[] cart = cartridgeImage(assembled);
+        String ext = cart != null ? "crt" : "prg";
+        JFileChooser chooser = chooser(cart != null ? "C64 cartridges (*.crt)" : "C64 programs (*.prg)", ext);
+        String base = sourceFile == null ? (cart != null ? "cartridge" : "program")
+                : sourceFile.getName().replaceFirst("\\.[^.]*$", "");
+        chooser.setSelectedFile(new File(chooser.getCurrentDirectory(), base + "." + ext));
         if (chooser.showSaveDialog(frame) != JFileChooser.APPROVE_OPTION) {
             return;
         }
         try {
-            Files.write(chooser.getSelectedFile().toPath(), assembled.toPrg());
+            File f = chooser.getSelectedFile();
+            if (!f.getName().toLowerCase().endsWith("." + ext)) {
+                f = new File(f.getParentFile(), f.getName() + "." + ext);
+            }
+            Files.write(f.toPath(), cart != null
+                    ? Cartridge.toCrt(base.toUpperCase(java.util.Locale.ROOT), cart) : assembled.toPrg());
         } catch (IOException ex) {
             JOptionPane.showMessageDialog(frame, "Cannot save:\n" + ex.getMessage(), "Save .prg",
                     JOptionPane.ERROR_MESSAGE);
@@ -711,6 +803,11 @@ public class C64Viewer {
     }
 
     private void bootAnd(java.util.function.Consumer<C64> then, String name) {
+        if (cartridge != null) {
+            cartridge = null;                 // a program needs the plain machine
+            frame.setJMenuBar(createMenu());
+            frame.validate();
+        }
         C64 m = newC64();
         m.setDisk(disk);
         synchronized (m) {
@@ -983,6 +1080,13 @@ public class C64Viewer {
                     .append(joystickKeys == 0 ? " (keypad)" : " (Q W E / A S D / Y X C)");
             if (!joystickActive) {
                 sb.append(" off - Cmd/Ctrl+J");
+            }
+        }
+        Cartridge cart = m.getCartridge();
+        if (cart != null) {
+            sb.append(" - cartridge");
+            if (cart.getBanks() > 1) {
+                sb.append(" bank ").append(cart.getBank());
             }
         }
         D64 d = disk;

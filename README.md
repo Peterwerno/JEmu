@@ -51,7 +51,7 @@ Packages:
 | `org.jemu.micro.debug` | `CpuDebugger` (breakpoints, stepping), `SymbolTable`, `CpuView`, `ui.CpuDebuggerWindow` - the debugger for the 8080, Z80 and 6809 machines |
 | `org.jemu.micro.mos6502` | `M6502Debugger`, `M6502Symbols`, `ui.M6502DebuggerWindow`; MOS 6502 and 6510 (complete, cycle exact, passes Klaus Dormann's and Tom Harte's tests), disassembler; `tools.M6502Asm` assembler |
 | `org.jemu.micro.kim1` | MOS KIM-1: `KIM1`, `MOS6530` (RRIOT), `KIM1Program` (paper tape, Intel HEX), `ui.KIM1Viewer` |
-| `org.jemu.micro.c64` | Commodore 64: `C64` (memory map, bus, keyboard), `VIC6569` (VIC-II, PAL), `MOS6526` (CIA), `SID6581` (sound), `D64` (disk images), `ui.C64Viewer` |
+| `org.jemu.micro.c64` | Commodore 64: `C64` (memory map, bus, keyboard), `VIC6569` (VIC-II, PAL), `MOS6526` (CIA), `SID6581` (sound), `D64` (disk images), `T64` (tape archives), `Cartridge` (.crt modules), `ui.C64Viewer` |
 | `org.jemu.micro.c1541` | Commodore 1541 floppy drive: `Drive1541` (6502, VIAs, mechanics, serial bus), `GcrDisk` (GCR tracks from and back to .d64) |
 | `org.jemu.micro.via` | MOS 6522 VIA (`VIA6522`), used by the 1541 and the Vectrex |
 | `org.jemu.micro.i8080` | Intel 8080: `I8080`, `I8080Bus`, `I8080Cpm` (runs CP/M test programs), `tools.I8080Asm` (assembler), `tools.I8080Disasm` |
@@ -162,10 +162,23 @@ drive motor runs JEmu goes at full speed (*Machine → Full speed while the
 drive motor runs*). The 1541 ROM (`dos1541-325302-01+901229-05.bin`, 16 KB,
 © Commodore) is not part of JEmu either: put it as `1541.rom` into
 `src/main/resources/c64/` or next to the C64 ROMs, or choose it when JEmu asks.
+
+**Cartridges** (`.crt`, also through *Open and run*) go into the expansion
+port and start by themselves; they stay in through resets until *File →
+Remove cartridge*. The PLA follows the cartridge's GAME and EXROM lines
+(8 KB, 16 KB and Ultimax mode, where the VIC also sees the cartridge).
+Supported hardware: normal 8/16 KB and Ultimax, Ocean, Magic Desk / Domark /
+HES Australia, C64 Games System / System 3, Dinamic, Fun Play, Super Games,
+Zaxxon, Simons' BASIC and EasyFlash (read only). **Tape archives** (`.t64`):
+the first program is loaded and run; with several programs all of them are
+also put on a disk in drive 8. An assembler source that starts at `$8000`
+with the `CBM80` signature becomes a cartridge: *Examples → JEMU CARTRIDGE*
+shows how, and *File → Save assembled program* then writes a `.crt`.
 *Edit → Paste* types the clipboard, e.g. a BASIC listing.
 *Examples* runs three BASIC programs from a demo disk (`src/main/resources/c64-examples/`,
 listings as `.bas`): SPRITES (eight bouncing sprites), MUSIK (a tune on the SID)
-and JOYSTICK (move a sprite with the joystick in port 2).
+and JOYSTICK (move a sprite with the joystick in port 2); the assembler
+examples RASTER BARS and JEMU CARTRIDGE come as sources.
 
 The ROMs (© Commodore) are not part of JEmu: `basic.901226-01.bin`,
 `kernal.901227-03.bin` and `characters.901225-01.bin` from

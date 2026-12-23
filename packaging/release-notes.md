@@ -17,7 +17,8 @@ the Busicom's program, the firmware of these machines is not ours to
 give away. JEmu asks for the file (or folder) the first time and remembers it:
 the UC-2000 firmware is in the `assets` folder of
 [Emulator2000](https://github.com/azya52/Emulator2000), the C64 ROMs in the
-[Commodore firmware archive](https://bio.nic.funet.fi/pub/cbm/firmware/computers/c64/index.html),
+[Commodore firmware archive](https://bio.nic.funet.fi/pub/cbm/firmware/computers/c64/index.html)
+(the 1541 drive ROM in its `drives` folder),
 the KIM-1 ROMs at [funet](https://bio.nic.funet.fi/pub/cbm/src/kim-1/); the ZX81 ROM ships
 with other ZX81 emulators, the Vectrex ROM (free for non-commercial use) e.g. with vecx (`rom.dat`).
 

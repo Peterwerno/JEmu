@@ -50,6 +50,9 @@ public class C64 {
     private static final int KERNAL = 2;
     private static final int CHAR = 3;
     private static final int IO = 4;
+    private static final int ROML = 5;
+    private static final int ROMH = 6;
+    private static final int OPEN = 7;          // Ultimax: nothing there
 
     private final byte[] ram = new byte[65536];
     private final byte[] colorRam = new byte[1024];
@@ -157,6 +160,9 @@ public class C64 {
         cia2.reset();
         sid.reset();
         vicBank = 0;
+        if (cartridge != null) {
+            cartridge.reset();
+        }
         // the 6510 port: inputs after reset, so the pull-ups select all ROMs
         cpu.getExternalBus();
         cpu.setPortInputs(0xFF);
@@ -176,6 +182,37 @@ public class C64 {
         boolean hiram = (pins & 2) != 0;
         boolean charen = (pins & 4) != 0;
         Arrays.fill(readMap, RAM);
+        Cartridge cart = cartridge;
+        if (cart != null && cart.isUltimax()) {
+            Arrays.fill(readMap, 1, 16, OPEN);
+            readMap[0x8] = ROML;
+            readMap[0x9] = ROML;
+            readMap[0xD] = IO;
+            readMap[0xE] = ROMH;
+            readMap[0xF] = ROMH;
+            return;
+        }
+        if (cart != null && cart.isExrom() && cart.isGame()) {
+            // 16 KB: ROMH replaces BASIC, both need HIRAM
+            if (hiram) {
+                readMap[0xA] = ROMH;
+                readMap[0xB] = ROMH;
+                readMap[0xE] = KERNAL;
+                readMap[0xF] = KERNAL;
+                readMap[0xD] = charen ? IO : CHAR;
+                if (loram) {
+                    readMap[0x8] = ROML;
+                    readMap[0x9] = ROML;
+                }
+            } else if (loram && charen) {
+                readMap[0xD] = IO;
+            }
+            return;
+        }
+        if (cart != null && cart.isExrom() && loram && hiram) {
+            readMap[0x8] = ROML;                // 8 KB
+            readMap[0x9] = ROML;
+        }
         if (loram && hiram) {
             readMap[0xA] = BASIC;
             readMap[0xB] = BASIC;
@@ -247,6 +284,12 @@ public class C64 {
                 return chargen[address & 0x0FFF] & 0xFF;
             case IO:
                 return ioRead(address);
+            case ROML:
+                return cartridge.readRoml(address);
+            case ROMH:
+                return cartridge.readRomh(address);
+            case OPEN:
+                return lastBus;
             default:
                 return ram[address] & 0xFF;
         }
@@ -256,10 +299,23 @@ public class C64 {
     public void write(int address, int value) {
         address &= 0xFFFF;
         value &= 0xFF;
-        if (readMap[address >> 12] == IO) {
-            ioWrite(address, value);
-        } else {
-            ram[address] = (byte) value;
+        switch (readMap[address >> 12]) {
+            case IO:
+                ioWrite(address, value);
+                break;
+            case OPEN:
+                break;                          // Ultimax: no RAM there
+            case ROML:
+            case ROMH:
+                if (cartridge.isUltimax()) {
+                    cartridge.writeRom(address, value);
+                } else {
+                    ram[address] = (byte) value;
+                }
+                break;
+            default:
+                ram[address] = (byte) value;
+                break;
         }
     }
 
@@ -280,6 +336,9 @@ public class C64 {
         if (page == 0x0D00) {
             return cia2.read(address);
         }
+        if (cartridge != null) {
+            return cartridge.readIo(address, lastBus);
+        }
         return lastBus;                       // I/O 1 and 2: nothing there
     }
 
@@ -295,12 +354,18 @@ public class C64 {
             cia1.write(address, value);
         } else if (page == 0x0D00) {
             cia2.write(address, value);
+        } else if (cartridge != null) {
+            cartridge.writeIo(address, value);
         }
     }
 
     /** What the VIC reads at an address of its 16 KB window. */
     private int vicRead(int address) {
         address &= 0x3FFF;
+        Cartridge cart = cartridge;
+        if (cart != null && cart.isUltimax() && (address & 0x3000) == 0x3000) {
+            return cart.vicReadRomh(address);   // Ultimax: ROMH instead of RAM
+        }
         // the character ROM appears at 1000-1FFF in banks 0 and 2
         if ((vicBank & 1) == 0 && (address & 0x3000) == 0x1000) {
             return chargen[address & 0x0FFF] & 0xFF;
@@ -363,6 +428,33 @@ public class C64 {
             return;
         }
         cpu.runNextOpCode();
+    }
+
+    // ------------------------------------------------------------------
+    // the expansion port
+    // ------------------------------------------------------------------
+
+    private Cartridge cartridge;
+
+    /**
+     * Plugs a cartridge into the expansion port (null pulls it out). As on
+     * the real machine, do it with the power off: call {@link #powerOn()}
+     * or {@link #reset()} afterwards.
+     */
+    public void setCartridge(Cartridge cart) {
+        if (cartridge != null) {
+            cartridge.setLinesChanged(null);
+        }
+        cartridge = cart;
+        if (cart != null) {
+            cart.setLinesChanged(this::updateMap);
+            cart.reset();
+        }
+        updateMap();
+    }
+
+    public Cartridge getCartridge() {
+        return cartridge;
     }
 
     // ------------------------------------------------------------------
@@ -794,8 +886,13 @@ public class C64 {
      */
     public int peek(int address) {
         address &= 0xFFFF;
-        if (readMap[address >> 12] != IO) {
-            return read(address);
+        switch (readMap[address >> 12]) {
+            case IO:
+                break;
+            case ROML:
+                return cartridge.peekRoml(address);
+            default:
+                return read(address);
         }
         int page = address & 0x0F00;
         if (page < 0x0400) {
@@ -813,7 +910,7 @@ public class C64 {
         if (page == 0x0D00) {
             return cia2.peek(address);
         }
-        return 0xFF;
+        return cartridge != null ? cartridge.peekIo(address, 0xFF) : 0xFF;
     }
 
     /** A write as the CPU would do it (I/O included), for the debugger. */
@@ -824,7 +921,7 @@ public class C64 {
     /** Which memory the CPU sees in each 4 KB page, e.g. "RAM", "BASIC", "I/O". */
     public String getMemoryMap() {
         StringBuilder sb = new StringBuilder();
-        String[] names = {"RAM", "BASIC", "KERNAL", "CHAR", "I/O"};
+        String[] names = {"RAM", "BASIC", "KERNAL", "CHAR", "I/O", "ROML", "ROMH", "open"};
         int last = -1;
         for (int page = 0; page < 16; page++) {
             if (readMap[page] != last) {
@@ -893,6 +990,9 @@ public class C64 {
         }
         if (drive != null) {
             sb.append('\n').append(drive.describe());
+        }
+        if (cartridge != null) {
+            sb.append("\nCartridge: ").append(cartridge.describe());
         }
         return sb.toString();
     }
