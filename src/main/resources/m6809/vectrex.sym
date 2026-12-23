@@ -1,0 +1,185 @@
+# Vectrex: entry points of the system ROM ("executive"), its RAM variables
+# and the VIA registers, with the names Vectrex programmers use.
+# (Only addresses and names - no code of the ROM.)
+#
+# VIA 6522
+D000 VIA_port_b ; PB0 mux off, PB1-2 mux select, PB3 BC1, PB4 BDIR, PB5 compare, PB6 cartridge, PB7 /RAMP
+D001 VIA_port_a ; DAC and PSG data
+D002 VIA_DDR_b
+D003 VIA_DDR_a
+D004 VIA_t1_cnt_lo ; timer 1: length of a vector (/RAMP on PB7)
+D005 VIA_t1_cnt_hi
+D006 VIA_t1_lch_lo
+D007 VIA_t1_lch_hi
+D008 VIA_t2_lo ; timer 2: the frame (Wait_Recal)
+D009 VIA_t2_hi
+D00A VIA_shift_reg ; shift register -> CB2 = /BLANK (patterns, text)
+D00B VIA_aux_cntl
+D00C VIA_cntl ; PCR: CA2 = /ZERO, CB2 = /BLANK
+D00D VIA_int_flags
+D00E VIA_int_enable
+D00F VIA_port_a_nohs
+# RAM
+C800 Vec_Snd_Shadow ; copy of the PSG registers
+C80F Vec_Btn_State ; buttons now
+C810 Vec_Prev_Btns
+C811 Vec_Buttons ; buttons newly pressed
+C812 Vec_Button_1_1
+C813 Vec_Button_1_2
+C814 Vec_Button_1_3
+C815 Vec_Button_1_4
+C816 Vec_Button_2_1
+C817 Vec_Button_2_2
+C818 Vec_Button_2_3
+C819 Vec_Button_2_4
+C81A Vec_Joy_Resltn ; joystick resolution
+C81B Vec_Joy_1_X
+C81C Vec_Joy_1_Y
+C81D Vec_Joy_2_X
+C81E Vec_Joy_2_Y
+C81F Vec_Joy_Mux_1_X ; which pots to read (0 = not)
+C820 Vec_Joy_Mux_1_Y
+C821 Vec_Joy_Mux_2_X
+C822 Vec_Joy_Mux_2_Y
+C823 Vec_Misc_Count
+C824 Vec_0Ref_Enable
+C825 Vec_Loop_Count ; frames since start (word)
+C827 Vec_Brightness
+C828 Vec_Dot_Dwell
+C829 Vec_Pattern ; line pattern for Draw_Pat_VL
+C82A Vec_Text_HW ; text height and width
+C82C Vec_Str_Ptr
+C83D Vec_Rfrsh ; frame time for timer 2 (low byte first)
+C83F Vec_Music_Work ; PSG registers the music routine wants
+C856 Vec_Music_Flag
+C87B Vec_Seed_Ptr
+C87D Vec_Random_Seed
+CBEA Vec_Default_Stk ; the stack grows down from here
+CBEB Vec_High_Score
+CBF2 Vec_SWI2_Vector ; SWI2 and SWI3 jump here
+CBF5 Vec_FIRQ_Vector
+CBF8 Vec_IRQ_Vector
+CBFB Vec_SWI_Vector ; SWI and NMI jump here
+CBFE Vec_Cold_Flag
+# Mine Storm
+E000 Mine_Storm
+# executive
+F000 Start ; power on
+F06C Warm_Start
+F14C Init_VIA
+F164 Init_OS_RAM
+F18B Init_OS
+F192 Wait_Recal ; wait for the next frame, recalibrate the beam
+F1A2 Set_Refresh
+F1AA DP_to_D0
+F1AF DP_to_C8
+F1B4 Read_Btns_Mask
+F1BA Read_Btns
+F1F5 Joy_Analog
+F1F8 Joy_Digital
+F256 Sound_Byte ; A = register, B = value
+F259 Sound_Byte_x
+F25B Sound_Byte_raw
+F272 Clear_Sound
+F27D Sound_Bytes
+F284 Sound_Bytes_x
+F289 Do_Sound
+F28C Do_Sound_x
+F29D Intensity_1F
+F2A1 Intensity_3F
+F2A5 Intensity_5F
+F2A9 Intensity_7F
+F2AB Intensity_a ; brightness A
+F2BE Dot_ix_b
+F2C1 Dot_ix
+F2C3 Dot_d
+F2C5 Dot_here
+F2D5 Dot_List
+F2DE Dot_List_Reset
+F2E6 Recalibrate
+F2F2 Moveto_x_7F
+F2FC Moveto_d_7F
+F308 Moveto_ix_FF
+F30C Moveto_ix_7F
+F30E Moveto_ix_b
+F310 Moveto_ix
+F312 Moveto_d ; move the beam by A (y), B (x)
+F34A Reset0Ref_D0
+F34F Check0Ref
+F354 Reset0Ref ; beam back to the centre
+F35B Reset_Pen
+F36B Reset0Int
+F373 Print_Str_hwyx
+F378 Print_Str_yx
+F37A Print_Str_d ; text at U (ends with $80) at A (y), B (x)
+F385 Print_List_hw
+F38A Print_List
+F38C Print_List_chk
+F391 Print_Ships_x
+F393 Print_Ships
+F3AD Mov_Draw_VLc_a
+F3B1 Mov_Draw_VL_b
+F3B5 Mov_Draw_VLcs
+F3B7 Mov_Draw_VL_ab
+F3B9 Mov_Draw_VL_a
+F3BC Mov_Draw_VL
+F3BE Mov_Draw_VL_d
+F3CE Draw_VLc ; vector list at X: lines - 1, then dy,dx pairs
+F3D2 Draw_VL_b
+F3D6 Draw_VLcs
+F3D8 Draw_VL_ab
+F3DA Draw_VL_a
+F3DD Draw_VL
+F3DF Draw_Line_d ; line by A (dy), B (dx)
+F404 Draw_VLp_FF
+F408 Draw_VLp_7F
+F40C Draw_VLp_scale
+F40E Draw_VLp_b
+F410 Draw_VLp ; vector list with a mode byte per line
+F434 Draw_Pat_VL_a
+F437 Draw_Pat_VL
+F439 Draw_Pat_VL_d
+F46E Draw_VL_mode
+F495 Print_Str
+F511 Random_3
+F517 Random ; A = random number
+F533 Init_Music_Buf
+F53F Clear_x_b
+F542 Clear_C8_RAM
+F545 Clear_x_256
+F548 Clear_x_d
+F550 Clear_x_b_80
+F552 Clear_x_b_a
+F55A Dec_3_Counters
+F55E Dec_6_Counters
+F563 Dec_Counters
+F56D Delay_3
+F571 Delay_2
+F575 Delay_1
+F579 Delay_0
+F57A Delay_b
+F57D Delay_RTS
+F57E Bitmask_a
+F584 Abs_a_b
+F58B Abs_b
+F593 Rise_Run_Angle
+F5D9 Get_Rise_Idx
+F5DB Get_Run_Idx
+F5EF Get_Rise_Run
+F5FF Rise_Run_X
+F601 Rise_Run_Y
+F603 Rise_Run_Len
+F610 Rot_VL_ab
+F616 Rot_VL
+F61F Rot_VL_Mode
+F62B Rot_VL_M_dft
+F65B Xform_Run_a
+F65D Xform_Run
+F661 Xform_Rise_a
+F663 Xform_Rise
+F67F Move_Mem_a_1
+F683 Move_Mem_a
+F687 Init_Music_chk
+F68D Init_Music
+F692 Init_Music_x
+FD0D Vec_Music_1 ; the tune at power on

@@ -97,6 +97,34 @@ public abstract class Assembler {
     /** Encodes one instruction; op is upper case, args are the operands as written. */
     protected abstract int[] instruction(String op, List<String> args);
 
+    /** True if the processor's own directives include this word (upper case). */
+    protected boolean isExtraDirective(String word) {
+        return false;
+    }
+
+    /**
+     * The processor's own directives (e.g. FCB, RMB): the bytes to emit, or
+     * null if op is not one of them. {@link #advance} reserves space.
+     */
+    protected int[] extraDirective(String op, String args) {
+        return null;
+    }
+
+    /** True if the whole line is a comment (besides lines starting with ';'). */
+    protected boolean isCommentLine(String raw) {
+        return false;
+    }
+
+    /** True if DW stores the high byte first (Motorola). */
+    protected boolean bigEndian() {
+        return false;
+    }
+
+    /** True if '*' as a value is the current address (Motorola). */
+    protected boolean starIsPc() {
+        return false;
+    }
+
     // ------------------------------------------------------------------
     // running
     // ------------------------------------------------------------------
@@ -166,6 +194,16 @@ public abstract class Assembler {
         return pass;
     }
 
+    /** The source line being assembled (1 = first). */
+    protected final int lineNumber() {
+        return lineNo;
+    }
+
+    /** Moves the address on without emitting bytes (reserving space). */
+    protected final void advance(int n) {
+        pc = (pc + n) & 0xFFFF;
+    }
+
     /** The address of the instruction being assembled. */
     protected final int pc() {
         return pc;
@@ -226,6 +264,9 @@ public abstract class Assembler {
     }
 
     private int[] line(String raw) {
+        if (isCommentLine(raw)) {
+            return new int[0];
+        }
         String s = stripComment(raw);
         if (s.isBlank()) {
             return new int[0];
@@ -241,7 +282,7 @@ public abstract class Assembler {
         if (first.endsWith(":")) {
             label = first.substring(0, first.length() - 1);
             rest = after;
-        } else if (column1 && !(isMnemonic(firstUp) || DIRECTIVES.contains(firstUp)) || isEquate(after)) {
+        } else if (column1 && !(isMnemonic(firstUp) || DIRECTIVES.contains(firstUp) || isExtraDirective(firstUp)) || isEquate(after)) {
             label = first;
             rest = after;
         } else {
@@ -352,8 +393,8 @@ public abstract class Assembler {
                 int[] out = new int[items.size() * 2];
                 for (int i = 0; i < items.size(); i++) {
                     int v = expr(items.get(i));
-                    out[2 * i] = v & 0xFF;
-                    out[2 * i + 1] = (v >> 8) & 0xFF;
+                    out[2 * i] = bigEndian() ? (v >> 8) & 0xFF : v & 0xFF;
+                    out[2 * i + 1] = bigEndian() ? v & 0xFF : (v >> 8) & 0xFF;
                 }
                 return emit(out);
             }
@@ -365,6 +406,10 @@ public abstract class Assembler {
                 throw new AsmError("SET needs a name");
             }
             default -> {
+                int[] extra = extraDirective(op, args);
+                if (extra != null) {
+                    return emit(extra);
+                }
                 if (!isMnemonic(op)) {
                     throw new AsmError("unknown instruction '" + op + "'");
                 }
@@ -596,6 +641,10 @@ public abstract class Assembler {
             throw new AsmError("value missing");
         }
         char ch = ex.charAt(pos);
+        if (ch == '*' && starIsPc()) {
+            pos++;
+            return pc;
+        }
         if (ch == '(') {
             pos++;
             int v = orExpr();

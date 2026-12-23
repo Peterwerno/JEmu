@@ -35,7 +35,7 @@ mvn exec:java               # start the Seiko UC-2000 emulator (needs UC2000.rom
 
 In NetBeans (or any other IDE with Maven support) simply open the folder
 containing `pom.xml` as a project; *Run Project* starts `org.jemu.JEmu`, a window to choose the
-emulator (Seiko UC-2000, Busicom 141-PF, MITS Altair 8800, Sinclair ZX81, ZX Spectrum 48K, KIM-1, Commodore 64, CP/M machine). It
+emulator (Seiko UC-2000, Busicom 141-PF, MITS Altair 8800, Sinclair ZX81, ZX Spectrum 48K, KIM-1, Commodore 64, Vectrex, CP/M machine). It
 remembers the last choice. An argument starts an emulator directly, e.g.
 `java -cp target/classes org.jemu.JEmu uc2000` (`--list` shows all); in NetBeans put the id into
 *Project Properties → Run → Arguments*.
@@ -47,13 +47,15 @@ Packages:
 | `org.jemu.micro` | base interfaces and classes: `CPU`, `Debugger`, `Memory`, `IO`, exceptions |
 | `org.jemu.micro.debug` | generic debugger GUI for every `Debugger` |
 | `org.jemu.micro.z80` | Zilog Z80 (complete, passes ZEXALL); `tools.Z80Asm` (assembler), `tools.Z80Disasm`, `tools.Z80View` (for the debugger) |
-| `org.jemu.micro.asm` | The assembler engine shared by the 8080 and Z80 assemblers (`Assembler`, `AsmResult`) |
-| `org.jemu.micro.debug` | `CpuDebugger` (breakpoints, stepping), `SymbolTable`, `CpuView`, `ui.CpuDebuggerWindow` - the debugger for the 8080 and Z80 machines |
+| `org.jemu.micro.asm` | The assembler engine shared by the 8080, Z80 and 6809 assemblers (`Assembler`, `AsmResult`) |
+| `org.jemu.micro.debug` | `CpuDebugger` (breakpoints, stepping), `SymbolTable`, `CpuView`, `ui.CpuDebuggerWindow` - the debugger for the 8080, Z80 and 6809 machines |
 | `org.jemu.micro.mos6502` | `M6502Debugger`, `M6502Symbols`, `ui.M6502DebuggerWindow`; MOS 6502 and 6510 (complete, cycle exact, passes Klaus Dormann's and Tom Harte's tests), disassembler; `tools.M6502Asm` assembler |
 | `org.jemu.micro.kim1` | MOS KIM-1: `KIM1`, `MOS6530` (RRIOT), `KIM1Program` (paper tape, Intel HEX), `ui.KIM1Viewer` |
 | `org.jemu.micro.c64` | Commodore 64: `C64` (memory map, bus, keyboard), `VIC6569` (VIC-II, PAL), `MOS6526` (CIA), `SID6581` (sound), `D64` (disk images), `ui.C64Viewer` |
 | `org.jemu.micro.i8080` | Intel 8080: `I8080`, `I8080Bus`, `I8080Cpm` (runs CP/M test programs), `tools.I8080Asm` (assembler), `tools.I8080Disasm` |
 | `org.jemu.micro.altair` | MITS Altair 8800: `Altair8800` (front panel, serial boards), `ui.AltairViewer`, `ui.AltairPanel` |
+| `org.jemu.micro.m6809` | Motorola 6809: `M6809` (complete, cycle by cycle on the bus), `M6809Bus`; `tools.M6809Asm` (assembler), `tools.M6809Disasm`, `tools.M6809View` (for the debugger) |
+| `org.jemu.micro.vectrex` | Vectrex: `Vectrex` (memory, analog vector hardware, controllers), `VIA6522`, `AY38912` (sound), `ui.VectrexViewer`, `ui.VectrexScreen` |
 | `org.jemu.micro.zx81` | Sinclair ZX81: `ZX81` (machine with ULA), `ZX81Tape` (cassette), `ui.ZX81Viewer` |
 | `org.jemu.micro.spectrum` | Sinclair ZX Spectrum 48K: `ZXSpectrum` (machine with ULA, contended memory, beeper), `SpectrumTape` (.tap, tape signal), `SpectrumSnapshot` (.z80, .sna), `ui.SpectrumViewer`, `ui.SpectrumKeyboard` |
 | `org.jemu.micro.z80.cpm` | CP/M machine: `CpmRunner` (runs .COM console programs), `ui.CpmViewer` (window with terminal) |
@@ -292,6 +294,56 @@ Ian Bartholomew's 8080EXM exerciser. The test programs are not part of
 JEmu; with `-Djemu.8080tests=<directory>` `I8080SuiteTest` runs them.
 `I8080Asm` is a two-pass assembler in the style of CP/M's ASM
 (`java -cp jemu.jar org.jemu.micro.i8080.tools.I8080Asm prog.asm prog.hex`).
+
+## Vectrex
+
+`JEmu vectrex` starts the Vectrex from 1982: a Motorola 6809 at 1.5 MHz,
+1 KB of RAM, a 6522 VIA, the AY-3-8912 sound chip and the vector screen.
+Without a cartridge it runs Mine Storm from the system ROM. The display is
+emulated the way the hardware draws: the VIA's port A feeds a DAC, an
+analog multiplexer (PB0-PB2) loads the sample-and-hold circuits for Y, the
+zero reference, the brightness and the sound, timer 1 drives /RAMP (PB7),
+CA2 is /ZERO and the shift register on CB2 is /BLANK. The integrators run
+cycle by cycle; the beam's path is shown as glowing lines that fade like
+the phosphor. The joystick's potentiometers are compared with the DAC on
+PB5, the buttons are read through the PSG's I/O port.
+
+Keys: arrow keys = joystick, A S D F (or 1-4) = buttons 1-4, the space bar
+is button 4 too. *File → Insert cartridge or program* takes cartridge
+images (.bin, .vec) and 6809 programs (.asm, starting at `ORG 0` with a
+cartridge header); Cmd/Ctrl+R assembles again. The example JEMU STAR
+(*File → Examples*) turns a star that the joystick moves. The debugger
+(Cmd/Ctrl+D) knows the names of the ROM routines (`Wait_Recal`,
+`Moveto_d`, `Draw_VLc`, `Print_Str_d`, ...) and shows the VIA, the beam and
+the PSG.
+
+**System ROM:** the Vectrex ROM is not included. Smith Engineering allowed
+copies of the Vectrex software for non-commercial use; JEmu asks for the
+8 KB file once (e.g. `rom.dat` of the vecx emulator, or `exec_rom.bin` from
+MAME's `vectrex.zip`). For a private build it can be put into
+`src/main/resources/vectrex/system.rom` (ignored by Git and left out of
+releases).
+
+The 6809 core (`org.jemu.micro.m6809`) was written from the Motorola
+datasheet. Every clock cycle is one call to the bus, so cycle counts are
+exact and the VIA runs in step with the CPU. It was compared with an
+independent 6809 emulator on hundreds of thousands of random instructions
+(registers, memory accesses, cycles) and handles the undocumented opcodes
+and the undefined flags as found on real chips.
+
+### 6809 assembler and disassembler
+
+`M6809Asm` assembles Motorola syntax: `LDA #$12`, `STA <$C8` (direct),
+`JSR >$F192` (extended), indexed `,X+ ,X++ ,-X ,--X 5,X A,X D,X`,
+`[...]` indirect, `LABEL,PCR`; `FCB`, `FDB`, `FCC "TEXT"`, `RMB`, `ZMB`,
+`FILL value,count`, `SETDP page` (addresses in that page become direct),
+`*` is the current address, comment lines start with `*` or `;`. Index
+offsets take the shortest form (`<<`, `<`, `>` force 5, 8 or 16 bits).
+`M6809Disasm` writes the same syntax, so its output assembles back to the
+same bytes. Command line:
+
+    java -cp jemu.jar org.jemu.micro.m6809.tools.M6809Asm --vectrex star.asm star.bin -l star.lst
+    java -cp jemu.jar org.jemu.micro.m6809.tools.M6809Disasm star.bin 0
 
 ## Sinclair ZX81
 

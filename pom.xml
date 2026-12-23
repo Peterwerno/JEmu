@@ -138,6 +138,7 @@
                             <exclude>**/*.rom</exclude>
                             <exclude>kim1/**</exclude>
                             <exclude>c64/**</exclude>
+                            <exclude>vectrex/**</exclude>
                         </excludes>
                     </resource>
                 </resources>

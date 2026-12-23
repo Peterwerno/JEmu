@@ -31,7 +31,7 @@ mvn -B -q -Prelease -DskipTests "-Drevision=$VERSION" clean package
 JAR="$(ls target/jemu-*.jar | head -1)"
 
 # no ROMs in the download, whatever is in src/main/resources
-if jar tf "$JAR" | grep -E '\.rom$|^kim1/|^c64/|6530-00[23]|901226|901227|901225'; then
+if jar tf "$JAR" | grep -E '\.rom$|^kim1/|^c64/|^vectrex/|6530-00[23]|901226|901227|901225'; then
     echo "The jar contains ROM files - stopping." >&2
     exit 1
 fi
