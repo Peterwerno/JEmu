@@ -7,7 +7,7 @@ Emulators for retro hardware, ready to run - no Java installation needed:
 | **JEmu-Linux.tar.gz** | Linux (x86-64): unpack, start `JEmu/bin/JEmu` |
 | **jemu.jar** | any system with Java 26 (also Intel Macs): `java -jar jemu.jar` |
 
-**Included:** Seiko UC-2000 with 19 games, Busicom 141-PF (with its program), Sinclair ZX81,
+**Included:** Seiko UC-2000 with 19 games, Busicom 141-PF (with its program), MITS Altair 8800, Sinclair ZX81,
 Sinclair ZX Spectrum 48K, MOS KIM-1, Commodore 64, a CP/M machine - with debuggers and assemblers for the 6502,
 the Intel 4004 and the UC-2000. More at https://jemu.org
 

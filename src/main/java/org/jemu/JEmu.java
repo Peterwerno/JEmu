@@ -49,7 +49,7 @@ import javax.swing.SwingUtilities;
 /**
  * Start of JEmu: a window to choose the emulator, or directly with an
  * argument ({@code java org.jemu.JEmu uc2000}, {@code busicom},
- * {@code zx81}, {@code spectrum}, {@code kim1}, {@code c64}, {@code cpm}); further arguments go to the emulator.
+ * {@code altair}, {@code zx81}, {@code spectrum}, {@code kim1}, {@code c64}, {@code cpm}); further arguments go to the emulator.
  * {@code --list} prints the emulators.
  * <p>
  * A new emulator is one more line in {@link #EMULATORS}; entries whose
@@ -83,6 +83,9 @@ public final class JEmu {
         new Emulator("busicom", "Busicom 141-PF",
                 "Printing calculator (1971) - the first microprocessor program, on an Intel 4004",
                 "org.jemu.micro.busicom.ui.BusicomViewer"),
+        new Emulator("altair", "MITS Altair 8800",
+                "The first personal computer (1975) - Intel 8080, front panel with lamps and switches, terminal",
+                "org.jemu.micro.altair.ui.AltairViewer"),
         new Emulator("zx81", "Sinclair ZX81",
                 "Home computer (1981) - BASIC in 1 or 16 KB, loads and saves .P programs (ROM not included)",
                 "org.jemu.micro.zx81.ui.ZX81Viewer"),

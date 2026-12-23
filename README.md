@@ -35,7 +35,7 @@ mvn exec:java               # start the Seiko UC-2000 emulator (needs UC2000.rom
 
 In NetBeans (or any other IDE with Maven support) simply open the folder
 containing `pom.xml` as a project; *Run Project* starts `org.jemu.JEmu`, a window to choose the
-emulator (Seiko UC-2000, Busicom 141-PF, Sinclair ZX81, ZX Spectrum 48K, KIM-1, Commodore 64, CP/M machine). It
+emulator (Seiko UC-2000, Busicom 141-PF, MITS Altair 8800, Sinclair ZX81, ZX Spectrum 48K, KIM-1, Commodore 64, CP/M machine). It
 remembers the last choice. An argument starts an emulator directly, e.g.
 `java -cp target/classes org.jemu.JEmu uc2000` (`--list` shows all); in NetBeans put the id into
 *Project Properties → Run → Arguments*.
@@ -50,6 +50,8 @@ Packages:
 | `org.jemu.micro.mos6502` | `M6502Debugger`, `M6502Symbols`, `ui.M6502DebuggerWindow`; MOS 6502 and 6510 (complete, cycle exact, passes Klaus Dormann's and Tom Harte's tests), disassembler; `tools.M6502Asm` assembler |
 | `org.jemu.micro.kim1` | MOS KIM-1: `KIM1`, `MOS6530` (RRIOT), `KIM1Program` (paper tape, Intel HEX), `ui.KIM1Viewer` |
 | `org.jemu.micro.c64` | Commodore 64: `C64` (memory map, bus, keyboard), `VIC6569` (VIC-II, PAL), `MOS6526` (CIA), `SID6581` (sound), `D64` (disk images), `ui.C64Viewer` |
+| `org.jemu.micro.i8080` | Intel 8080: `I8080`, `I8080Bus`, `I8080Cpm` (runs CP/M test programs), `tools.I8080Asm` (assembler), `tools.I8080Disasm` |
+| `org.jemu.micro.altair` | MITS Altair 8800: `Altair8800` (front panel, serial boards), `ui.AltairViewer`, `ui.AltairPanel` |
 | `org.jemu.micro.zx81` | Sinclair ZX81: `ZX81` (machine with ULA), `ZX81Tape` (cassette), `ui.ZX81Viewer` |
 | `org.jemu.micro.spectrum` | Sinclair ZX Spectrum 48K: `ZXSpectrum` (machine with ULA, contended memory, beeper), `SpectrumTape` (.tap, tape signal), `SpectrumSnapshot` (.z80, .sna), `ui.SpectrumViewer`, `ui.SpectrumKeyboard` |
 | `org.jemu.micro.z80.cpm` | CP/M machine: `CpmRunner` (runs .COM console programs), `ui.CpmViewer` (window with terminal) |
@@ -230,6 +232,28 @@ cycle). Both suites are not part of JEmu:
     git clone --depth 1 --filter=blob:none --sparse https://github.com/SingleStepTests/65x02.git ../65x02
     (cd ../65x02 && git sparse-checkout set 6502/v1)
     mvn test -Djemu.6502tests=../6502tests -Djemu.harte=../65x02/6502/v1
+
+## MITS Altair 8800
+
+`JEmu altair` starts the Altair 8800 from 1975: an Intel 8080 at 2 MHz with
+64 KB of RAM and the front panel. Programs are entered as in 1975 with the
+switches (EXAMINE, DEPOSIT, DEPOSIT NEXT, RUN) - or written in 8080
+assembly and loaded with *File → Load and run* (.asm, Intel .hex, .bin);
+Cmd/Ctrl+R assembles again. While a program runs, the lamps glow as bright
+as the address, data and status lines are active, so programs can draw on
+the address lamps. The high 8 switches are the sense switches (`IN 0FFH`).
+A terminal (*View → Terminal*) is connected to an 88-2SIO serial board at
+ports 10H/11H (the older 88-SIO at ports 0/1 works too).
+
+Examples (*File → Examples*, all new programs): BIT HUNT (put out the
+running bit with the sense switches, after the famous "Kill the Bit"),
+SCANNER, HELLO (terminal echo) and GUESS (guess the number).
+
+The 8080 core (`org.jemu.micro.i8080`) passes TST8080, 8080PRE, CPUTEST and
+Ian Bartholomew's 8080EXM exerciser. The test programs are not part of
+JEmu; with `-Djemu.8080tests=<directory>` `I8080SuiteTest` runs them.
+`I8080Asm` is a two-pass assembler in the style of CP/M's ASM
+(`java -cp jemu.jar org.jemu.micro.i8080.tools.I8080Asm prog.asm prog.hex`).
 
 ## Sinclair ZX81
 
