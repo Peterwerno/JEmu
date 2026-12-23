@@ -32,6 +32,7 @@ import java.util.List;
 
 import org.jemu.micro.asm.AsmResult;
 import org.jemu.micro.m6809.tools.M6809Asm;
+import org.jemu.micro.via.VIA6522;
 import org.junit.jupiter.api.Test;
 
 /**

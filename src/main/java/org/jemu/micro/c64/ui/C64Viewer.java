@@ -85,6 +85,12 @@ public class C64Viewer {
 
     static final String[] ROM_FILES = {"basic.901226-01.bin", "kernal.901227-03.bin", "characters.901225-01.bin"};
     private static final String PREF_ROMDIR = "c64RomDirectory";
+    private static final String PREF_REAL_DRIVE = "c64RealDrive";
+    private static final String PREF_DRIVE_WARP = "c64DriveWarp";
+    private static final String PREF_ROM1541 = "c64Rom1541";
+    /** Names the 1541 ROM (16 KB, $C000-$FFFF) goes by. */
+    static final String[] ROM_1541 = {"1541.rom", "dos1541-325302-01+901229-05.bin", "dos1541.bin",
+        "1541-II.251968-03.bin", "dos1541ii-251968-03.bin"};
     private static final String PREF_DIR = "c64Directory";
     private static final String PREF_FULL = "c64FullSpeed";
     private static final String PREF_JOY = "c64Joystick";
@@ -104,6 +110,10 @@ public class C64Viewer {
     private final Thread worker;
     private final KeyEventDispatcher keyDispatcher = this::dispatchKey;
     private final byte[][] roms;
+    /** The ROM of the 1541 drive, or null (then LOAD and SAVE are served at once). */
+    private byte[] rom1541;
+    private volatile boolean realDrive;
+    private volatile boolean driveWarp;
 
     private volatile C64 c64;
     private volatile boolean paused;
@@ -127,7 +137,10 @@ public class C64Viewer {
 
     public C64Viewer(byte[][] roms) {
         this.roms = roms;
-        c64 = new C64(roms[0], roms[1], roms[2]);
+        rom1541 = find1541Rom();
+        realDrive = prefs.getBoolean(PREF_REAL_DRIVE, true);
+        driveWarp = prefs.getBoolean(PREF_DRIVE_WARP, true);
+        c64 = newC64();
         fullSpeed = prefs.getBoolean(PREF_FULL, false);
         joystickPort = prefs.getInt(PREF_JOY, 0);
         joystickKeys = prefs.getInt(PREF_JOY_KEYS, 0);
@@ -278,6 +291,20 @@ public class C64Viewer {
         });
         machine.add(sound);
         machine.addSeparator();
+        JCheckBoxMenuItem drive = new JCheckBoxMenuItem("Real 1541 drive (Commodore DOS, fast loaders)",
+                realDrive && rom1541 != null);
+        drive.addActionListener(e -> {
+            setRealDrive(drive.isSelected());
+            drive.setSelected(realDrive && rom1541 != null);
+        });
+        machine.add(drive);
+        JCheckBoxMenuItem warp = new JCheckBoxMenuItem("Full speed while the drive motor runs", driveWarp);
+        warp.addActionListener(e -> {
+            driveWarp = warp.isSelected();
+            prefs.putBoolean(PREF_DRIVE_WARP, driveWarp);
+        });
+        machine.add(warp);
+        machine.addSeparator();
         JMenu joystick = new JMenu("Joystick");
         ButtonGroup joy = new ButtonGroup();
         String[] joyNames = {"None", "In port 1", "In port 2 (most games)"};
@@ -365,7 +392,10 @@ public class C64Viewer {
                 + "Disks (.d64) in drive 8: LOAD\"$\",8 and LIST show the directory,\n"
                 + "LOAD\"NAME\",8 (or \"*\" for the first file) and RUN start a program,\n"
                 + "SAVE\"NAME\",8 writes to the disk - File > Save disk image keeps it.\n"
-                + "Programs with their own fast loaders do not work yet.\n"
+                + "Machine > Real 1541 drive: Commodore DOS on the drive's own 6502, as slow\n"
+                + "as it was - but fast loaders and copy protections work; while the drive\n"
+                + "motor runs, JEmu goes at full speed (can be switched off). Without it,\n"
+                + "LOAD and SAVE are served at once (needs no 1541 ROM).\n"
                 + "Cmd/Ctrl+P pause, F12 reset.",
                 "C64 keyboard", JOptionPane.INFORMATION_MESSAGE));
         help.add(keys);
@@ -448,9 +478,102 @@ public class C64Viewer {
         }
     }
 
+    /** A new C64 - with a real 1541 if chosen; what the old drive wrote is kept first. */
+    private C64 newC64() {
+        C64 old = c64;
+        if (old != null) {
+            synchronized (old) {
+                old.flushDisk();
+            }
+        }
+        C64 m = new C64(roms[0], roms[1], roms[2]);
+        if (realDrive && rom1541 != null) {
+            m.setDrive(rom1541);
+        }
+        return m;
+    }
+
+    /** Switches between the real 1541 and LOAD/SAVE at once, in the running machine. */
+    private void setRealDrive(boolean on) {
+        if (on && rom1541 == null) {
+            choose1541Rom();
+            if (rom1541 == null) {
+                return;
+            }
+        }
+        realDrive = on;
+        prefs.putBoolean(PREF_REAL_DRIVE, on);
+        C64 m = c64;
+        synchronized (m) {
+            m.setDrive(on ? rom1541 : null);
+            m.setDisk(disk);
+        }
+        if (on) {
+            JOptionPane.showMessageDialog(frame, "The real 1541 starts with Commodore DOS like the drive at power on.\n"
+                    + "If the C64 was talking to the drive just now, a reset (F12) helps.", "Real 1541",
+                    JOptionPane.INFORMATION_MESSAGE);
+        }
+    }
+
+    /** The 1541 ROM from the class path, the C64 ROM folder or a file chosen before. */
+    private byte[] find1541Rom() {
+        for (String n : ROM_1541) {
+            byte[] r = resource(n);
+            if (r != null && r.length == 0x4000) {
+                return r;
+            }
+        }
+        java.util.List<File> candidates = new java.util.ArrayList<>();
+        String dir = prefs.get(PREF_ROMDIR, null);
+        if (dir != null) {
+            for (String n : ROM_1541) {
+                candidates.add(new File(dir, n));
+            }
+        }
+        String file = prefs.get(PREF_ROM1541, null);
+        if (file != null) {
+            candidates.add(new File(file));
+        }
+        for (File f : candidates) {
+            try {
+                byte[] r = Files.readAllBytes(f.toPath());
+                if (r.length == 0x4000) {
+                    return r;
+                }
+            } catch (IOException ex) {
+                // next
+            }
+        }
+        return null;
+    }
+
+    private void choose1541Rom() {
+        JOptionPane.showMessageDialog(frame, "The ROM of the 1541 (16 KB, e.g. dos1541-325302-01+901229-05.bin)\n"
+                + "is not part of JEmu. Please choose the file - JEmu remembers it.", "1541 ROM",
+                JOptionPane.INFORMATION_MESSAGE);
+        JFileChooser chooser = chooser("1541 ROM (16 KB)", "bin", "rom");
+        if (chooser.showOpenDialog(frame) != JFileChooser.APPROVE_OPTION) {
+            return;
+        }
+        File f = chooser.getSelectedFile();
+        try {
+            byte[] r = Files.readAllBytes(f.toPath());
+            if (r.length != 0x4000) {
+                JOptionPane.showMessageDialog(frame, f.getName() + " has " + r.length + " bytes; the 1541 ROM has 16384.",
+                        "1541 ROM", JOptionPane.ERROR_MESSAGE);
+                return;
+            }
+            rom1541 = r;
+            prefs.put(PREF_ROM1541, f.getAbsolutePath());
+        } catch (IOException ex) {
+            JOptionPane.showMessageDialog(frame, "Cannot read " + f.getName() + ":\n" + ex.getMessage(), "1541 ROM",
+                    JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
     /** Power off and on; the disk stays in the drive. */
     private void powerCycle() {
-        C64 m = new C64(roms[0], roms[1], roms[2]);
+        C64 m = newC64();
         m.setDisk(disk);
         c64 = m;
         programName = "";
@@ -588,7 +711,7 @@ public class C64Viewer {
     }
 
     private void bootAnd(java.util.function.Consumer<C64> then, String name) {
-        C64 m = new C64(roms[0], roms[1], roms[2]);
+        C64 m = newC64();
         m.setDisk(disk);
         synchronized (m) {
             for (int i = 0; i < 150; i++) {
@@ -687,6 +810,10 @@ public class C64Viewer {
 
     /** Saves the disk image; true if saved. */
     private boolean saveDisk() {
+        C64 m = c64;
+        synchronized (m) {
+            m.flushDisk();
+        }
         if (disk == null) {
             JOptionPane.showMessageDialog(frame, "There is no disk in drive 8.", "Save disk",
                     JOptionPane.INFORMATION_MESSAGE);
@@ -716,6 +843,10 @@ public class C64Viewer {
 
     /** Before the disk leaves the drive: offer to save what the C64 wrote on it. */
     private boolean keepDiskChanges() {
+        C64 m = c64;
+        synchronized (m) {
+            m.flushDisk();
+        }
         if (disk == null || !disk.isModified()) {
             return true;
         }
@@ -793,7 +924,7 @@ public class C64Viewer {
                 next = System.nanoTime();
                 continue;
             }
-            boolean turbo = fullSpeed;
+            boolean turbo = fullSpeed || driveWarp && m.getDrive() != null && m.getDrive().isMotorOn();
             synchronized (m) {
                 m.runFrame();
                 if (turbo) {
@@ -838,6 +969,15 @@ public class C64Viewer {
         }
         StringBuilder sb = new StringBuilder("PAL");
         sb.append(fullSpeed ? " - full speed" : "");
+        org.jemu.micro.c1541.Drive1541 drv = m.getDrive();
+        if (drv != null && drv.isMotorOn()) {
+            sb.append(" - 1541 track ").append(drv.track() == 0 ? "-" : Integer.toString(drv.track()))
+                    .append(driveWarp ? " (fast)" : "");
+        } else if (drv != null && disk != null && !disk.isModified()) {
+            synchronized (m) {
+                m.flushDisk();
+            }
+        }
         if (joystickPort > 0) {
             sb.append(" - joystick in port ").append(joystickPort)
                     .append(joystickKeys == 0 ? " (keypad)" : " (Q W E / A S D / Y X C)");

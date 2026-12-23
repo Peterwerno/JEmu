@@ -20,6 +20,8 @@ package org.jemu.micro.c64;
 
 import java.util.Arrays;
 
+import org.jemu.micro.c1541.Drive1541;
+import org.jemu.micro.c1541.GcrDisk;
 import org.jemu.micro.mos6502.M6502Bus;
 import org.jemu.micro.mos6502.M6502Debugger;
 import org.jemu.micro.mos6502.MOS6510;
@@ -118,7 +120,18 @@ public class C64 {
             public void outputChanged(MOS6526 chip, int port) {
                 if (port == 0) {
                     vicBank = (~chip.getPortAOutput()) & 3;
+                    serialOutputs();
                 }
+            }
+
+            @Override
+            public int inputs(MOS6526 chip, int port) {
+                if (port != 0 || drive == null) {
+                    return 0xFF;
+                }
+                // PA6 CLK in, PA7 DATA in: 1 = line high (released)
+                long t = driveTime();
+                return 0x3F | (drive.clkLow(t) ? 0 : 0x40) | (drive.dataLow(t) ? 0 : 0x80);
             }
         });
         powerOn();
@@ -133,9 +146,12 @@ public class C64 {
         reset();
     }
 
-    /** The reset line: CPU, VIC, CIAs; the RAM stays. */
+    /** The reset line: CPU, VIC, CIAs, the drive; the RAM stays. */
     public void reset() {
         diskPhase = 0;
+        if (drive != null) {
+            drive.reset();
+        }
         vic.reset();
         cia1.reset();
         cia2.reset();
@@ -195,6 +211,9 @@ public class C64 {
             cpu.nmi();
         }
         nmiLine = nmi;
+        if (drive != null) {
+            drive.runTo(driveTime());
+        }
         if (cycleListener != null) {
             cycleListener.cycle(this);
         }
@@ -334,7 +353,7 @@ public class C64 {
     /** One instruction - or a LOAD or SAVE on the disk, done at once. */
     private void execute() {
         int pc = cpu.getPC();
-        if (disk != null && (pc == KERNAL_LOAD || pc == KERNAL_SAVE) && readMap[0xF] == KERNAL
+        if (disk != null && drive == null && (pc == KERNAL_LOAD || pc == KERNAL_SAVE) && readMap[0xF] == KERNAL
                 && (ram[0xBA] & 0xFF) == 8) {
             if (pc == KERNAL_LOAD) {
                 diskLoad();
@@ -344,6 +363,60 @@ public class C64 {
             return;
         }
         cpu.runNextOpCode();
+    }
+
+    // ------------------------------------------------------------------
+    // a real 1541 on the serial bus
+    // ------------------------------------------------------------------
+
+    private Drive1541 drive;
+
+    /**
+     * Connects a real 1541 (its own 6502 running Commodore DOS) as drive 8,
+     * or with null goes back to serving LOAD and SAVE at once. The real drive
+     * is slow, as it was - but fast loaders work.
+     */
+    public void setDrive(byte[] rom1541) {
+        if (drive != null) {
+            drive.flush();
+        }
+        if (rom1541 == null) {
+            drive = null;
+            return;
+        }
+        drive = new Drive1541(rom1541);
+        // the drive's clock starts where the computer is
+        cyclesBase = cycles;
+        driveBase = drive.getCycles();
+        drive.insert(disk == null ? null : new GcrDisk(disk));
+        serialOutputs();
+    }
+
+    public Drive1541 getDrive() {
+        return drive;
+    }
+
+    /** Writes what the real drive changed on the disk into the .d64 image. */
+    public void flushDisk() {
+        if (drive != null) {
+            drive.flush();
+        }
+    }
+
+    /** The drive's clock (1 MHz) for the computer's cycle count. */
+    private long driveTime() {
+        return driveBase + (cycles - cyclesBase) * Drive1541.CLOCK / CLOCK;
+    }
+
+    private long driveBase;
+    private long cyclesBase;
+
+    /** PA3 ATN, PA4 CLK, PA5 DATA out: a 1 pulls the line low (through a 7406). */
+    private void serialOutputs() {
+        if (drive != null) {
+            int pa = cia2.getPortAOutput();
+            drive.setHostLines((pa & 0x08) != 0, (pa & 0x10) != 0, (pa & 0x20) != 0);
+        }
     }
 
     // ------------------------------------------------------------------
@@ -382,6 +455,9 @@ public class C64 {
     /** Puts a disk into drive 8 (null: drive empty, LOAD goes to the KERNAL - and fails). */
     public void setDisk(D64 disk) {
         this.disk = disk;
+        if (drive != null) {
+            drive.insert(disk == null ? null : new GcrDisk(disk));
+        }
     }
 
     public D64 getDisk() {
@@ -814,6 +890,9 @@ public class C64 {
         if (disk != null) {
             sb.append(String.format("%nDrive 8: \"%s\"", new String(disk.getDiskName(),
                     java.nio.charset.StandardCharsets.ISO_8859_1)));
+        }
+        if (drive != null) {
+            sb.append('\n').append(drive.describe());
         }
         return sb.toString();
     }

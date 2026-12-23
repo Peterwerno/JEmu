@@ -26,6 +26,7 @@ import org.jemu.micro.debug.CpuDebugger;
 import org.jemu.micro.m6809.M6809;
 import org.jemu.micro.m6809.M6809Bus;
 import org.jemu.micro.m6809.tools.M6809View;
+import org.jemu.micro.via.VIA6522;
 
 /**
  * The GCE / Milton Bradley Vectrex (1982): a 6809 at 1.5 MHz, 1 KB of RAM,

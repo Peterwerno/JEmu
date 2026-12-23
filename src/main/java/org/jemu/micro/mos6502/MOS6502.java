@@ -133,6 +133,11 @@ public class MOS6502 implements CPU {
         return irqLine;
     }
 
+    /** The /SO input (set overflow): a falling edge sets V - the 1541 signals "byte ready" this way. */
+    public void setOverflow() {
+        p |= FLAG_V;
+    }
+
     /** Triggers a non-maskable interrupt (falling edge of /NMI). */
     public void nmi() {
         nmiPending = true;

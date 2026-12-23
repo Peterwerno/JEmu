@@ -16,7 +16,7 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston,
  * MA 02110-1301  USA
  */
-package org.jemu.micro.vectrex;
+package org.jemu.micro.via;
 
 /**
  * The MOS/Rockwell 6522 VIA (Versatile Interface Adapter): two 8-bit ports,
@@ -25,8 +25,9 @@ package org.jemu.micro.vectrex;
  * <p>
  * Timer 1 one-shot and free-running with output on PB7, timer 2 one-shot,
  * the shift register in the modes that shift out (on CB2), CA2/CB2 as manual
- * outputs (PCR). The handshake modes and pulse counting are not needed by the
- * Vectrex and not built.
+ * outputs (PCR), the inputs CA1 and CB1 with an interrupt on the edge the PCR
+ * selects. The handshake modes and pulse counting are not needed by the
+ * Vectrex and the 1541 and not built.
  */
 public class VIA6522 {
 
@@ -60,6 +61,8 @@ public class VIA6522 {
     private int pcr;
     private int ifr;
     private int ier;
+    private boolean ca1 = true;
+    private boolean cb1 = true;
 
     public void reset() {
         orb = ora = ddrb = ddra = 0;
@@ -246,6 +249,45 @@ public class VIA6522 {
     /** True while the IRQ output is active. */
     public boolean irq() {
         return (ifr & ier & 0x7F) != 0;
+    }
+
+    /** Level of the CA1 input; the edge chosen by PCR bit 0 (0 = falling, 1 = rising) sets IFR bit 1. */
+    public void setCA1(boolean level) {
+        if (level != ca1) {
+            boolean rising = level;
+            if (rising == ((pcr & 0x01) != 0)) {
+                ifr |= IFR_CA1;
+            }
+            ca1 = level;
+        }
+    }
+
+    /** Level of the CB1 input; the edge chosen by PCR bit 4 sets IFR bit 4. */
+    public void setCB1(boolean level) {
+        if (level != cb1) {
+            boolean rising = level;
+            if (rising == ((pcr & 0x10) != 0)) {
+                ifr |= IFR_CB1;
+            }
+            cb1 = level;
+        }
+    }
+
+    /** The register values as the CPU wrote them (port B output latch). */
+    public int getOrb() {
+        return orb;
+    }
+
+    public int getDdrb() {
+        return ddrb;
+    }
+
+    public int getOra() {
+        return ora;
+    }
+
+    public int getDdra() {
+        return ddra;
     }
 
     /** What port A puts on its pins (inputs read as the device drives them). */

@@ -87,6 +87,21 @@ public class D64 {
         image[offset(track, sector) + i] = (byte) v;
     }
 
+    /** The 256 bytes of a sector. */
+    public byte[] readSector(int track, int sector) {
+        int o = offset(track, sector);
+        return java.util.Arrays.copyOfRange(image, o, o + 256);
+    }
+
+    /** Replaces a sector (marks the disk as changed if it differs). */
+    public void writeSector(int track, int sector, byte[] data) {
+        int o = offset(track, sector);
+        if (!java.util.Arrays.equals(image, o, o + 256, data, 0, 256)) {
+            System.arraycopy(data, 0, image, o, 256);
+            modified = true;
+        }
+    }
+
     public byte[] getImage() {
         return image.clone();
     }

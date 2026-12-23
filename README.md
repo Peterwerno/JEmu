@@ -52,10 +52,12 @@ Packages:
 | `org.jemu.micro.mos6502` | `M6502Debugger`, `M6502Symbols`, `ui.M6502DebuggerWindow`; MOS 6502 and 6510 (complete, cycle exact, passes Klaus Dormann's and Tom Harte's tests), disassembler; `tools.M6502Asm` assembler |
 | `org.jemu.micro.kim1` | MOS KIM-1: `KIM1`, `MOS6530` (RRIOT), `KIM1Program` (paper tape, Intel HEX), `ui.KIM1Viewer` |
 | `org.jemu.micro.c64` | Commodore 64: `C64` (memory map, bus, keyboard), `VIC6569` (VIC-II, PAL), `MOS6526` (CIA), `SID6581` (sound), `D64` (disk images), `ui.C64Viewer` |
+| `org.jemu.micro.c1541` | Commodore 1541 floppy drive: `Drive1541` (6502, VIAs, mechanics, serial bus), `GcrDisk` (GCR tracks from and back to .d64) |
+| `org.jemu.micro.via` | MOS 6522 VIA (`VIA6522`), used by the 1541 and the Vectrex |
 | `org.jemu.micro.i8080` | Intel 8080: `I8080`, `I8080Bus`, `I8080Cpm` (runs CP/M test programs), `tools.I8080Asm` (assembler), `tools.I8080Disasm` |
 | `org.jemu.micro.altair` | MITS Altair 8800: `Altair8800` (front panel, serial boards), `ui.AltairViewer`, `ui.AltairPanel` |
 | `org.jemu.micro.m6809` | Motorola 6809: `M6809` (complete, cycle by cycle on the bus), `M6809Bus`; `tools.M6809Asm` (assembler), `tools.M6809Disasm`, `tools.M6809View` (for the debugger) |
-| `org.jemu.micro.vectrex` | Vectrex: `Vectrex` (memory, analog vector hardware, controllers), `VIA6522`, `AY38912` (sound), `ui.VectrexViewer`, `ui.VectrexScreen` |
+| `org.jemu.micro.vectrex` | Vectrex: `Vectrex` (memory, analog vector hardware, controllers), `AY38912` (sound), `ui.VectrexViewer`, `ui.VectrexScreen` |
 | `org.jemu.micro.zx81` | Sinclair ZX81: `ZX81` (machine with ULA), `ZX81Tape` (cassette), `ui.ZX81Viewer` |
 | `org.jemu.micro.spectrum` | Sinclair ZX Spectrum 48K: `ZXSpectrum` (machine with ULA, contended memory, beeper), `SpectrumTape` (.tap, tape signal), `SpectrumSnapshot` (.z80, .sna), `ui.SpectrumViewer`, `ui.SpectrumKeyboard` |
 | `org.jemu.micro.z80.cpm` | CP/M machine: `CpmRunner` (runs .COM console programs), `ui.CpmViewer` (window with terminal) |
@@ -145,8 +147,21 @@ then RUN or SYS) or a `.d64` disk image (put into drive 8, then
 from the image - with the KERNAL's own SEARCHING FOR / LOADING / SAVING
 lines, which many loaders count on: `LOAD"$",8` gives the directory, wildcards `*` and `?` work (DEL entries, often separator lines, are skipped),
 `SAVE"NAME",8` writes to the disk, *File → Save disk image* keeps it; there
-are also *Insert disk*, *Insert new empty disk* and *Eject*. Programs with
-their own fast loaders need a real 1541 and do not work yet.
+are also *Insert disk*, *Insert new empty disk* and *Eject*.
+
+**Real 1541** (*Machine → Real 1541 drive*, on by default when its ROM is
+there): drive 8 is then a complete 1541 - its own 6502 at 1 MHz running
+Commodore DOS from the drive's ROM, the two 6522 VIAs, the stepper motor and
+the disk as a ring of GCR bytes per track (sync marks, header and data
+blocks, speed zones), written back into the .d64 when the drive writes. The
+serial bus (ATN, CLK, DATA, with the drive's automatic ATN answer) runs
+cycle by cycle between the two computers, so fast loaders that upload their
+own code into the drive work (`Drive1541Test` has a two-bit fast loader that
+only works if both run in step). It is as slow as the real drive; while the
+drive motor runs JEmu goes at full speed (*Machine → Full speed while the
+drive motor runs*). The 1541 ROM (`dos1541-325302-01+901229-05.bin`, 16 KB,
+© Commodore) is not part of JEmu either: put it as `1541.rom` into
+`src/main/resources/c64/` or next to the C64 ROMs, or choose it when JEmu asks.
 *Edit → Paste* types the clipboard, e.g. a BASIC listing.
 *Examples* runs three BASIC programs from a demo disk (`src/main/resources/c64-examples/`,
 listings as `.bas`): SPRITES (eight bouncing sprites), MUSIK (a tune on the SID)
