@@ -25,6 +25,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 
+import org.jemu.micro.asm.AsmResult;
 import org.jemu.micro.i8080.tools.I8080Asm;
 import org.junit.jupiter.api.Test;
 
@@ -40,7 +41,7 @@ public class Altair8800Test {
 
     private void load(String example) throws IOException {
         try (InputStream in = Altair8800Test.class.getResourceAsStream("/altair-examples/" + example)) {
-            I8080Asm.Result r = I8080Asm.assemble(new String(in.readAllBytes(), StandardCharsets.ISO_8859_1), example);
+            AsmResult r = I8080Asm.assemble(new String(in.readAllBytes(), StandardCharsets.ISO_8859_1), example);
             assertTrue(r.isOk(), r.describeProblems());
             m.load(r.getStart(), r.getBytes());
             m.setAddress(r.getEntry());
@@ -165,5 +166,39 @@ public class Altair8800Test {
             }
         }
         throw new AssertionError("not found in 7 tries");
+    }
+
+    /** The debugger stops at a label, steps over a call and out of a subroutine. */
+    @Test
+    public void debugger() throws IOException {
+        String src;
+        try (InputStream in = Altair8800Test.class.getResourceAsStream("/altair-examples/hello.asm")) {
+            src = new String(in.readAllBytes(), StandardCharsets.ISO_8859_1);
+        }
+        AsmResult r = I8080Asm.assemble(src, "hello.asm");
+        assertTrue(r.isOk(), r.describeProblems());
+        assertTrue(r.getAddressLabels().containsKey("GETCH"));
+        assertTrue(!r.getAddressLabels().containsKey("SIOST"), "EQU constants are no address labels");
+        load("hello.asm");
+        int getch = r.getLabels().get("GETCH");
+        int putch = r.getLabels().get("PUTCH");
+        m.getDebugger().toggleBreakpoint(putch);
+        m.run();
+        seconds(0.1);
+        assertTrue(m.getDebugger().isPaused());
+        assertEquals(putch, m.getCpu().getPC());
+        m.debugStep();                                      // PUSH PSW
+        assertEquals(putch + 1, m.getCpu().getPC());
+        m.getDebugger().clearBreakpoints();
+        m.getDebugger().stepOut();
+        seconds(0.01);
+        assertTrue(m.getDebugger().isPaused(), "stopped after PUTCH returned");
+        int pc = m.getCpu().getPC();
+        assertEquals(0xCD, m.peek(pc - 3), String.format("behind the CALL PUTCH: %04X", pc));
+        assertEquals(putch, m.peek(pc - 2) | (m.peek(pc - 1) << 8));
+        m.getDebugger().toggleBreakpoint(getch);
+        m.getDebugger().resume();
+        seconds(0.1);
+        assertEquals(getch, m.getCpu().getPC());
     }
 }

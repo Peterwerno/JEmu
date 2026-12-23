@@ -1,0 +1,7 @@
+# The CP/M machine of JEmu
+0000 WBOOT ; warm boot: the program ends
+0005 BDOS ; CALL 5: BDOS function in C
+005C FCB ; default file control block
+0080 TBUFF ; command tail / default DMA buffer
+0100 TPA ; programs start here
+FE00 BDOS_TRAP ; where JEmu answers the BDOS calls

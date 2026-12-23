@@ -67,10 +67,16 @@ import javax.swing.SwingUtilities;
 import javax.swing.Timer;
 import javax.swing.filechooser.FileNameExtensionFilter;
 
+import org.jemu.micro.asm.AsmResult;
+import org.jemu.micro.debug.CpuDebugger;
+import org.jemu.micro.debug.SymbolTable;
+import org.jemu.micro.debug.ui.CpuDebuggerWindow;
 import org.jemu.micro.spectrum.SpectrumSnapshot;
 import org.jemu.micro.spectrum.SpectrumTape;
 import org.jemu.micro.spectrum.ZXSpectrum;
 import org.jemu.micro.spectrum.ZXSpectrum.Key;
+import org.jemu.micro.z80.tools.Z80Asm;
+import org.jemu.micro.z80.tools.Z80View;
 
 /**
  * Window of the Sinclair ZX Spectrum 48K: TV picture with border, beeper,
@@ -199,6 +205,28 @@ public class SpectrumViewer {
         saveSnap.addActionListener(e -> saveSnapshot());
         file.add(saveSnap);
         file.addSeparator();
+        JMenuItem asm = new JMenuItem("Load and run machine code (.asm)...");
+        asm.addActionListener(e -> chooseSource());
+        file.add(asm);
+        JMenuItem again = new JMenuItem("Assemble again and run");
+        again.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_R, menuKey));
+        again.addActionListener(e -> {
+            if (lastSource == null) {
+                chooseSource();
+            } else {
+                runSource(lastSource);
+            }
+        });
+        file.add(again);
+        JMenu examples = new JMenu("Examples");
+        JMenuItem rainbow = new JMenuItem("RAINBOW - machine code that prints in colour");
+        rainbow.addActionListener(e -> runExample("rainbow.asm"));
+        examples.add(rainbow);
+        JMenuItem rainbowSource = new JMenuItem("Save the source of RAINBOW...");
+        rainbowSource.addActionListener(e -> saveExample("rainbow.asm"));
+        examples.add(rainbowSource);
+        file.add(examples);
+        file.addSeparator();
         JMenuItem close = new JMenuItem("Close");
         close.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_W, menuKey));
         close.addActionListener(e -> frame.dispose());
@@ -287,6 +315,22 @@ public class SpectrumViewer {
         showKeyboard.addActionListener(e -> showKeyboard(showKeyboard.isSelected()));
         view.add(showKeyboard);
         bar.add(view);
+
+        JMenu debug = new JMenu("Debug");
+        JMenuItem debuggerItem = new JMenuItem("Debugger (code, registers, memory)");
+        debuggerItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_D, menuKey));
+        debuggerItem.addActionListener(e -> showDebugger());
+        debug.add(debuggerItem);
+        JMenuItem stop = new JMenuItem("Pause here and show the debugger");
+        stop.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_B, menuKey));
+        stop.addActionListener(e -> {
+            synchronized (zx) {
+                zx.getDebugger().pause();
+            }
+            showDebugger();
+        });
+        debug.add(stop);
+        bar.add(debug);
 
         JMenu help = new JMenu("Help");
         JMenuItem keys = new JMenuItem("Keyboard");
@@ -524,7 +568,7 @@ public class SpectrumViewer {
         openAudio();
         long next = System.nanoTime();
         while (!closed) {
-            if (paused) {
+            if (paused || zx.getDebugger().isPaused()) {
                 sleep(20);
                 next = System.nanoTime();
                 continue;
@@ -561,11 +605,25 @@ public class SpectrumViewer {
     }
 
     /** Presses the next chord of the script: held for 4 frames, then 4 frames released. */
+    /** In the script: run {@link #afterBoot} here (put machine code into memory). */
+    private static final Key[] POKE = new Key[0];
+    private Runnable afterBoot;
+    private File lastSource;
+
     private void runScript() {
         if (script.isEmpty()) {
             return;
         }
         Key[] chord = script.peek();
+        if (chord == POKE) {
+            script.poll();
+            Runnable r = afterBoot;
+            afterBoot = null;
+            if (r != null) {
+                r.run();
+            }
+            return;
+        }
         if (scriptFrames == 0) {
             zx.releaseAll();
             for (Key k : chord) {
@@ -607,7 +665,8 @@ public class SpectrumViewer {
     /** Copies a new picture and updates the status line (EDT). */
     private void refresh() {
         long f = zx.getFrames();
-        if (f != shownFrame) {
+        boolean held = zx.getDebugger().isPaused();
+        if (f != shownFrame || held) {
             shownFrame = f;
             int[] picture = zx.getPicture();
             image.setRGB(0, 0, ZXSpectrum.SCREEN_WIDTH, ZXSpectrum.SCREEN_HEIGHT, picture, 0, ZXSpectrum.SCREEN_WIDTH);
@@ -640,7 +699,159 @@ public class SpectrumViewer {
         if (paused) {
             sb.append(" - paused (F5)");
         }
+        if (held) {
+            sb.append(" - stopped in the debugger (F5 there runs on)");
+        }
         status.setText(sb.toString());
+    }
+
+    // ------------------------------------------------------------------
+    // machine code
+    // ------------------------------------------------------------------
+
+    /** Names of the ROM routines and system variables. */
+    private static final SymbolTable ROM_SYMBOLS = Z80Asm.machineSymbols("spectrum48");
+    /** Labels of the assembled program over the ROM names. */
+    private final SymbolTable programSymbols = SymbolTable.over(ROM_SYMBOLS);
+    private CpuDebuggerWindow debuggerWindow;
+
+    private void chooseSource() {
+        JFileChooser chooser = new JFileChooser(prefs.get(PREF_DIR, System.getProperty("user.home")));
+        chooser.setFileFilter(new FileNameExtensionFilter("Z80 assembly (*.asm, *.z80s, *.s)", "asm", "z80s", "s"));
+        if (chooser.showOpenDialog(frame) != JFileChooser.APPROVE_OPTION) {
+            return;
+        }
+        File f = chooser.getSelectedFile();
+        prefs.put(PREF_DIR, f.getParent());
+        lastSource = f;
+        runSource(f);
+    }
+
+    private void runSource(File f) {
+        try {
+            assembleAndRun(Files.readString(f.toPath(), java.nio.charset.StandardCharsets.ISO_8859_1), f.getName());
+        } catch (IOException ex) {
+            JOptionPane.showMessageDialog(frame, "Cannot read " + f.getName() + ":\n" + ex.getMessage(),
+                    "Machine code", JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
+    private void runExample(String name) {
+        try (java.io.InputStream in = SpectrumViewer.class.getResourceAsStream("/spectrum-examples/" + name)) {
+            lastSource = null;
+            assembleAndRun(new String(in.readAllBytes(), java.nio.charset.StandardCharsets.ISO_8859_1), name);
+        } catch (IOException | NullPointerException ex) {
+            JOptionPane.showMessageDialog(frame, "The example " + name + " is missing.", "Examples",
+                    JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
+    private void saveExample(String name) {
+        JFileChooser chooser = new JFileChooser(prefs.get(PREF_DIR, System.getProperty("user.home")));
+        chooser.setSelectedFile(new File(chooser.getCurrentDirectory(), name));
+        if (chooser.showSaveDialog(frame) != JFileChooser.APPROVE_OPTION) {
+            return;
+        }
+        try (java.io.InputStream in = SpectrumViewer.class.getResourceAsStream("/spectrum-examples/" + name)) {
+            write(chooser.getSelectedFile(), in.readAllBytes());
+        } catch (IOException | NullPointerException ex) {
+            JOptionPane.showMessageDialog(frame, "Cannot save " + name, "Examples", JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
+    /**
+     * Assembles the source (ROM names known), resets the Spectrum, puts the
+     * code into memory after the start-up and types RANDOMIZE USR entry.
+     */
+    private void assembleAndRun(String source, String name) {
+        AsmResult r = Z80Asm.assemble(source, name, ROM_SYMBOLS);
+        if (r.isOk() && r.getStart() >= 0 && r.getStart() < 0x5B00) {
+            JOptionPane.showMessageDialog(frame, "The program starts at " + String.format("%04XH", r.getStart())
+                    + ", in the ROM or the screen.\nPut ORG 8000H (or another RAM address) at the top.",
+                    "Machine code", JOptionPane.ERROR_MESSAGE);
+            return;
+        }
+        if (!r.isOk()) {
+            javax.swing.JTextArea text = new javax.swing.JTextArea(r.describeProblems(), 12, 60);
+            text.setEditable(false);
+            JOptionPane.showMessageDialog(frame, new javax.swing.JScrollPane(text), "Errors in " + name,
+                    JOptionPane.ERROR_MESSAGE);
+            return;
+        }
+        programSymbols.clear();
+        for (Map.Entry<String, Integer> e : r.getAddressLabels().entrySet()) {
+            programSymbols.put(e.getValue(), e.getKey(), null);
+        }
+        int entry = r.getEntry();
+        synchronized (zx) {
+            script.clear();
+            zx.getTape().stop();
+            zx.reset();
+            for (int i = 0; i < 12; i++) {
+                script.add(new Key[0]);                  // the ROM tests the RAM first
+            }
+            script.add(POKE);
+            afterBoot = () -> {
+                for (int a = 0; a < 0x10000; a++) {
+                    if (r.isUsed(a)) {
+                        zx.poke(a, r.get(a));
+                    }
+                }
+            };
+            script.add(new Key[] {Key.T});                                  // RANDOMIZE
+            script.add(new Key[] {Key.CAPS_SHIFT, Key.SYMBOL_SHIFT});       // extended mode
+            script.add(new Key[] {Key.L});                                  // USR
+            for (char ch : String.valueOf(entry).toCharArray()) {
+                script.add(new Key[] {Key.valueOf("K" + ch)});
+            }
+            script.add(new Key[] {Key.ENTER});
+            scriptFrames = 0;
+        }
+        tapeName = "";
+        shownFrame = -1;
+    }
+
+    private void showDebugger() {
+        if (debuggerWindow == null) {
+            debuggerWindow = new CpuDebuggerWindow("JEmu - ZX Spectrum Debugger (Z80)", new CpuDebuggerWindow.Target() {
+                @Override
+                public Object lock() {
+                    return zx;
+                }
+
+                @Override
+                public CpuDebugger debugger() {
+                    return zx.getDebugger();
+                }
+
+                @Override
+                public int peek(int address) {
+                    return zx.peek(address);
+                }
+
+                @Override
+                public void poke(int address, int value) {
+                    zx.poke(address, value);
+                }
+
+                @Override
+                public void step() {
+                    zx.debugStep();
+                }
+
+                @Override
+                public long cycles() {
+                    return zx.getCpu().getTStates();
+                }
+
+                @Override
+                public String state() {
+                    return zx.debugState();
+                }
+            }, new Z80View(zx.getCpu()), programSymbols);
+        }
+        debuggerWindow.setVisible(true);
+        debuggerWindow.toFront();
     }
 
     // ------------------------------------------------------------------
@@ -776,6 +987,9 @@ public class SpectrumViewer {
 
     private void close() {
         closed = true;
+        if (debuggerWindow != null) {
+            debuggerWindow.dispose();
+        }
         repaintTimer.stop();
         KeyboardFocusManager.getCurrentKeyboardFocusManager().removeKeyEventDispatcher(keyDispatcher);
     }

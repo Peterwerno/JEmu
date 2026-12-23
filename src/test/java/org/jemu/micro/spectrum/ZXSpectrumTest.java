@@ -26,7 +26,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 
+import org.jemu.micro.asm.AsmResult;
 import org.jemu.micro.spectrum.ZXSpectrum.Key;
+import org.jemu.micro.z80.tools.Z80Asm;
 import org.junit.jupiter.api.Test;
 
 public class ZXSpectrumTest {
@@ -259,5 +261,47 @@ public class ZXSpectrumTest {
         assertEquals(0x12, m.in(0x001F));
         m.setFrameT(1000);                                    // top border: the ULA reads nothing
         assertEquals(0xFF, m.in(0x40FF));
+    }
+
+    /** The RAINBOW example: assembled with the ROM names, started with RANDOMIZE USR 32768. */
+    @Test
+    public void machineCodeExample() throws Exception {
+        String src;
+        try (java.io.InputStream in = ZXSpectrumTest.class.getResourceAsStream("/spectrum-examples/rainbow.asm")) {
+            src = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.ISO_8859_1);
+        }
+        AsmResult r = Z80Asm.assemble(src, "rainbow.asm", Z80Asm.machineSymbols("spectrum48"));
+        assertTrue(r.isOk(), r.describeProblems());
+        assertEquals(0x8000, r.getEntry());
+        ZXSpectrum m = boot();
+        for (int a = r.getStart(); a < r.getEnd(); a++) {
+            m.poke(a, r.get(a));
+        }
+        keys(m, k(Key.T), k(Key.CAPS_SHIFT, Key.SYMBOL_SHIFT), k(Key.L), k(Key.K3), k(Key.K2), k(Key.K7),
+                k(Key.K6), k(Key.K8));
+        assertTrue(m.getScreenText().contains("RANDOMIZE USR 32768"), m.getScreenText());
+        keys(m, ENTER);
+        frames(m, 50);
+        String text = m.getScreenText();
+        assertEquals(7, text.split("Z80 MACHINE CODE IN JEMU", -1).length - 1, text);
+        assertTrue(text.contains("0 OK, 0:1"), text);
+        // the third line is in ink 3 (magenta) on black paper, bright
+        assertEquals(0x40 | 3, m.peek(0x5800 + 2 * 32 + 1) & 0x7F);
+    }
+
+    /** A breakpoint stops the machine before the instruction; stepping goes on from there. */
+    @Test
+    public void debuggerBreakpoint() {
+        ZXSpectrum m = boot();
+        m.getDebugger().toggleBreakpoint(0x0038);           // the 50 Hz interrupt
+        frames(m, 2);
+        assertTrue(m.getDebugger().isPaused());
+        assertEquals(0x0038, m.getCpu().getPC());
+        m.debugStep();                                      // PUSH AF
+        assertEquals(0x0039, m.getCpu().getPC());
+        m.getDebugger().clearBreakpoints();
+        m.getDebugger().resume();
+        frames(m, 2);
+        assertFalse(m.getDebugger().isPaused());
     }
 }

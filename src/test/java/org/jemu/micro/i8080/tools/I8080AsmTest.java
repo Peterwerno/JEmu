@@ -24,6 +24,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
+import org.jemu.micro.asm.AsmResult;
+
 public class I8080AsmTest {
 
     @Test
@@ -34,7 +36,7 @@ public class I8080AsmTest {
             }
             int[] mem = {op, 0x34, 0x12};
             String text = I8080Disasm.disassemble(a -> mem[a % 3], 0);
-            I8080Asm.Result r = I8080Asm.assemble("  " + text, "t");
+            AsmResult r = I8080Asm.assemble("  " + text, "t");
             assertTrue(r.isOk(), text + ": " + r.describeProblems());
             int len = I8080Disasm.length(op);
             assertEquals(len, r.getBytes().length, text);
@@ -64,7 +66,7 @@ public class I8080AsmTest {
                 X       =    HIGH STACK
                         END  START
                 """;
-        I8080Asm.Result r = I8080Asm.assemble(src, "p");
+        AsmResult r = I8080Asm.assemble(src, "p");
         assertTrue(r.isOk(), r.describeProblems());
         assertEquals(0x100, r.getStart());
         assertEquals(0x100, r.getEntry());
@@ -85,7 +87,7 @@ public class I8080AsmTest {
 
     @Test
     public void numbersAndOperators() {
-        I8080Asm.Result r = I8080Asm.assemble("""
+        AsmResult r = I8080Asm.assemble("""
                  DB 0FFH, $7F, 0x10, 1010B, 17Q, 12D, 'A'+1
                  DB 7 MOD 3, 1 SHL 4, 0F0H AND 3CH, 1 OR 2, NOT 0 AND 0FFH, LOW 1234H, (2+3)*4
                 """, "n");
@@ -98,7 +100,7 @@ public class I8080AsmTest {
 
     @Test
     public void errors() {
-        I8080Asm.Result r = I8080Asm.assemble("""
+        AsmResult r = I8080Asm.assemble("""
                   MOV A
                   FOO B
                   JMP NOWHERE
@@ -117,5 +119,20 @@ public class I8080AsmTest {
         assertEquals("CALL START", I8080Disasm.disassemble(a -> mem[a], 0, w -> w == 0x100 ? "START" : null));
         assertEquals("MVI A,0F0H", I8080Disasm.disassemble(a -> mem[a], 3));
         assertEquals("*JMP 0000H", I8080Disasm.disassemble(a -> mem[a], 5));
+    }
+
+    @Test
+    public void lineAssembler() {
+        byte[] b = I8080Asm.assembleInstruction("call print", 0x100, n -> n.equals("PRINT") ? 0x1234 : -1);
+        assertEquals(3, b.length);
+        assertEquals(0xCD, b[0] & 0xFF);
+        assertEquals(0x34, b[1] & 0xFF);
+        assertEquals(0x12, b[2] & 0xFF);
+        try {
+            I8080Asm.assembleInstruction("mov a", 0, n -> -1);
+            throw new AssertionError("no error");
+        } catch (IllegalArgumentException ex) {
+            assertTrue(ex.getMessage().contains("MOV takes 2 operands"), ex.getMessage());
+        }
     }
 }

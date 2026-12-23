@@ -22,8 +22,10 @@ import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.function.IntConsumer;
 
+import org.jemu.micro.debug.CpuDebugger;
 import org.jemu.micro.i8080.I8080;
 import org.jemu.micro.i8080.I8080Bus;
+import org.jemu.micro.i8080.tools.I8080View;
 
 /**
  * The MITS Altair 8800 (1975): an Intel 8080 at 2 MHz, 64 KB of RAM, the
@@ -58,6 +60,7 @@ public class Altair8800 {
     /** Protected 1 KB blocks (as on the 1K memory boards). */
     private final boolean[] protect = new boolean[64];
     private final I8080 cpu;
+    private final CpuDebugger debugger;
     private int switches;
     private boolean running;
 
@@ -121,6 +124,8 @@ public class Altair8800 {
                 cycle((port << 8) | port, value, ST_OUT);
             }
         });
+        debugger = new CpuDebugger(cpu::getPC, cpu::getSP);
+        debugger.setReturnTest(a -> I8080View.isReturn(x -> mem[x], a));
     }
 
     private void store(int address, int value) {
@@ -206,9 +211,39 @@ public class Altair8800 {
         }
         long done = 0;
         while (done < states && running) {
+            if (debugger.check(cpu.getPC())) {
+                break;                              // held by the debugger
+            }
             done += cpu.runNextOpCode();
         }
         return done;
+    }
+
+    public CpuDebugger getDebugger() {
+        return debugger;
+    }
+
+    /** One instruction for the debugger (also while it holds the machine). */
+    public synchronized void debugStep() {
+        cpu.runNextOpCode();
+    }
+
+    /** The machine for the debugger window. */
+    public synchronized String debugState() {
+        StringBuilder sb = new StringBuilder();
+        sb.append(running ? "Front panel: RUN" : "Front panel: STOP (WAIT)").append('\n');
+        sb.append(String.format("Switches %04XH (sense switches %02XH)%n", switches, switches >> 8));
+        sb.append("Serial: ").append(input.size()).append(" character(s) waiting\n");
+        sb.append("Protected 1 KB blocks:");
+        boolean any = false;
+        for (int i = 0; i < protect.length; i++) {
+            if (protect[i]) {
+                sb.append(String.format(" %04XH", i << 10));
+                any = true;
+            }
+        }
+        sb.append(any ? "" : " none").append('\n');
+        return sb.toString();
     }
 
     public I8080 getCpu() {
@@ -348,10 +383,11 @@ public class Altair8800 {
         float[] l = new float[16 + 8 + Status.values().length + 2];
         int s0 = 24;
         boolean halted = cpu.isHalted();
-        if (!running || cycles == 0) {
-            int address = running ? lastAddress : cpu.getPC();
-            int data = running ? lastData : mem[cpu.getPC()];
-            int status = running ? lastStatus : (ST_MEMR | ST_M1 | ST_WO);
+        boolean live = running && !debugger.isPaused();
+        if (!live || cycles == 0) {
+            int address = live ? lastAddress : cpu.getPC();
+            int data = live ? lastData : mem[cpu.getPC()];
+            int status = live ? lastStatus : (ST_MEMR | ST_M1 | ST_WO);
             if (halted) {
                 status = ST_MEMR | ST_WO | (1 << Status.HLTA.ordinal());
             }
@@ -378,7 +414,7 @@ public class Altair8800 {
         l[s0 + Status.INTE.ordinal()] = cpu.isInte() ? 1 : 0;
         l[s0 + Status.PROT.ordinal()] = protect[(running ? lastAddress : cpu.getPC()) >> 10] ? 1 : 0;
         l[s0 + Status.INT.ordinal()] = 0;
-        l[s0 + Status.values().length] = running ? 0 : 1;           // WAIT
+        l[s0 + Status.values().length] = live ? 0 : 1;              // WAIT
         l[s0 + Status.values().length + 1] = 0;                      // HLDA
         clearCounts();
         return l;

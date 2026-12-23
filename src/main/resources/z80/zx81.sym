@@ -1,0 +1,49 @@
+# Sinclair ZX81: restarts of the ROM and the system variables (names as in
+# the ZX81 manual, with _ instead of -)
+0000 START ; reset
+0008 ERROR_1 ; RST 08H: report an error
+0010 PRINT_A ; RST 10H: print the character in A
+0018 GET_CHAR ; RST 18H
+0020 NEXT_CHAR ; RST 20H
+0028 FP_CALC ; RST 28H: the calculator
+0038 INTERRUPT ; end of a display line (IM 1)
+0066 NMI ; counts the blank lines (SLOW mode)
+1E00 CHAR_SET ; the character set (64 characters x 8 bytes)
+4000 ERR_NR
+4001 FLAGS
+4002 ERR_SP
+4004 RAMTOP
+4006 MODE
+4007 PPC
+4009 VERSN ; start of a saved program
+400A E_PPC
+400C D_FILE ; the display file
+400E DF_CC
+4010 VARS
+4012 DEST
+4014 E_LINE
+4016 CH_ADD
+4018 X_PTR
+401A STKBOT
+401C STKEND
+401E BERG
+401F MEM
+4022 DF_SZ
+4023 S_TOP
+4025 LAST_K
+4027 DEBOUNCE
+4028 MARGIN ; blank lines above and below the picture
+4029 NXTLIN
+402B OLDPPC
+402D FLAGX
+402E STRLEN
+4030 T_ADDR
+4032 SEED
+4034 FRAMES
+4036 COORDS
+4038 PR_CC
+4039 S_POSN
+403B CDFLAG ; bit 7: SLOW mode
+403C PRBUFF ; printer buffer
+405D MEMBOT
+407D PROGRAM ; the BASIC program

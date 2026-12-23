@@ -22,8 +22,10 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
+import org.jemu.micro.debug.CpuDebugger;
 import org.jemu.micro.z80.Z80;
 import org.jemu.micro.z80.Z80RamBus;
+import org.jemu.micro.z80.tools.Z80View;
 
 /**
  * Runs a CP/M .COM program that only uses the console (BDOS functions 1, 2,
@@ -42,6 +44,11 @@ public class CpmRunner {
 
     private final Z80RamBus bus = new Z80RamBus();
     private final Z80 cpu = new Z80(bus);
+    private final CpuDebugger debugger = new CpuDebugger(cpu::getPC, cpu::getSP);
+
+    {
+        debugger.setReturnTest(a -> Z80View.isReturn(bus::read, a));
+    }
     private final Appendable out;
     private final StringBuilder input = new StringBuilder();
     private final StringBuilder line = new StringBuilder();
@@ -110,6 +117,9 @@ public class CpmRunner {
         waiting = false;
         while (!finished) {
             int pc = cpu.getPC();
+            if (debugger.check(pc)) {
+                break;                              // held by the debugger
+            }
             if (pc == BDOS) {
                 if (!bdos()) {
                     waiting = true;
@@ -125,6 +135,27 @@ public class CpmRunner {
             }
         }
         return finished;
+    }
+
+    public CpuDebugger getDebugger() {
+        return debugger;
+    }
+
+    /** One instruction for the debugger; at the BDOS address the BDOS function. */
+    public void debugStep() throws IOException {
+        if (finished) {
+            return;
+        }
+        int pc = cpu.getPC();
+        if (pc == BDOS) {
+            if (bdos()) {
+                cpu.runNextOpCode();                // the RET
+            }
+        } else if (pc == 0) {
+            finished = true;
+        } else {
+            cpu.runNextOpCode();
+        }
     }
 
     /**

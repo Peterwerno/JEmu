@@ -51,7 +51,12 @@ import javax.swing.filechooser.FileNameExtensionFilter;
 
 import org.jemu.micro.altair.Altair8800;
 import org.jemu.micro.altair.ui.AltairPanel.Control;
+import org.jemu.micro.asm.AsmResult;
+import org.jemu.micro.debug.CpuDebugger;
+import org.jemu.micro.debug.SymbolTable;
+import org.jemu.micro.debug.ui.CpuDebuggerWindow;
 import org.jemu.micro.i8080.tools.I8080Asm;
+import org.jemu.micro.i8080.tools.I8080View;
 import org.jemu.micro.z80.cpm.ui.CpmTerminal;
 
 /**
@@ -257,6 +262,22 @@ public class AltairViewer {
         view.add(term);
         bar.add(view);
 
+        JMenu debug = new JMenu("Debug");
+        JMenuItem debuggerItem = new JMenuItem("Debugger (code, registers, memory)");
+        debuggerItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_D, menuKey));
+        debuggerItem.addActionListener(e -> showDebugger());
+        debug.add(debuggerItem);
+        JMenuItem stop = new JMenuItem("Pause here and show the debugger");
+        stop.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_B, menuKey));
+        stop.addActionListener(e -> {
+            synchronized (altair) {
+                altair.getDebugger().pause();
+            }
+            showDebugger();
+        });
+        debug.add(stop);
+        bar.add(debug);
+
         JMenu help = new JMenu("Help");
         JMenuItem panelHelp = new JMenuItem("Front panel");
         panelHelp.addActionListener(e -> showHelp());
@@ -439,7 +460,7 @@ public class AltairViewer {
     }
 
     private void assembleAndStart(String source, String name, boolean run) {
-        I8080Asm.Result r = I8080Asm.assemble(source, name);
+        AsmResult r = I8080Asm.assemble(source, name);
         if (!r.isOk()) {
             JTextArea text = new JTextArea(r.describeProblems(), 12, 60);
             text.setEditable(false);
@@ -453,6 +474,10 @@ public class AltairViewer {
             if (r.isUsed(a)) {
                 altair.poke(a, r.get(a));
             }
+        }
+        programSymbols.clear();
+        for (java.util.Map.Entry<String, Integer> e : r.getAddressLabels().entrySet()) {
+            programSymbols.put(e.getValue(), e.getKey(), null);
         }
         start(name, r.getEntry(), run);
     }
@@ -535,6 +560,57 @@ public class AltairViewer {
     }
 
     // ------------------------------------------------------------------
+    // debugger
+    // ------------------------------------------------------------------
+
+    /** Labels of the assembled program. */
+    private final SymbolTable programSymbols = new SymbolTable();
+    private CpuDebuggerWindow debuggerWindow;
+
+    private void showDebugger() {
+        if (debuggerWindow == null) {
+            debuggerWindow = new CpuDebuggerWindow("JEmu - Altair 8800 Debugger (8080)", new CpuDebuggerWindow.Target() {
+                @Override
+                public Object lock() {
+                    return altair;
+                }
+
+                @Override
+                public CpuDebugger debugger() {
+                    return altair.getDebugger();
+                }
+
+                @Override
+                public int peek(int address) {
+                    return altair.peek(address);
+                }
+
+                @Override
+                public void poke(int address, int value) {
+                    altair.poke(address, value);
+                }
+
+                @Override
+                public void step() {
+                    altair.debugStep();
+                }
+
+                @Override
+                public long cycles() {
+                    return altair.getCpu().getStates();
+                }
+
+                @Override
+                public String state() {
+                    return altair.debugState();
+                }
+            }, new I8080View(altair.getCpu()), programSymbols);
+        }
+        debuggerWindow.setVisible(true);
+        debuggerWindow.toFront();
+    }
+
+    // ------------------------------------------------------------------
     // running
     // ------------------------------------------------------------------
 
@@ -543,7 +619,7 @@ public class AltairViewer {
         final long slice = Altair8800.CLOCK / 100;
         long next = System.nanoTime();
         while (!closed) {
-            if (!altair.isRunning()) {
+            if (!altair.isRunning() || altair.getDebugger().isPaused()) {
                 sleep(10);
                 next = System.nanoTime();
                 continue;
@@ -600,6 +676,8 @@ public class AltairViewer {
         StringBuilder sb = new StringBuilder();
         if (!power) {
             sb.append("Power off");
+        } else if (altair.isRunning() && altair.getDebugger().isPaused()) {
+            sb.append("stopped in the debugger (F5 there runs on)");
         } else if (altair.isRunning()) {
             sb.append(altair.getCpu().isHalted() ? "HALT" : "RUN").append(String.format(" - %.2f MHz", mhz));
         } else {
@@ -615,6 +693,9 @@ public class AltairViewer {
 
     private void close() {
         closed = true;
+        if (debuggerWindow != null) {
+            debuggerWindow.dispose();
+        }
         timer.stop();
         altair.stop();
         terminalFrame.dispose();

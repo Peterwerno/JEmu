@@ -1,0 +1,109 @@
+# ZX Spectrum 48K: entry points of the ROM and the system variables
+# (names as in the Spectrum manual and the usual ROM disassemblies,
+# with _ instead of - or spaces so the assembler can use them)
+0000 START ; reset
+0008 ERROR_1 ; RST 08H: report an error (code in the next byte)
+0010 PRINT_A_1 ; RST 10H: print the character in A
+0018 GET_CHAR ; RST 18H: the current BASIC character
+0020 NEXT_CHAR ; RST 20H: the next BASIC character
+0028 FP_CALC ; RST 28H: the floating point calculator
+0030 BC_SPACES ; RST 30H: make BC bytes of room
+0038 MASK_INT ; the 50 Hz interrupt (IM 1): keyboard and FRAMES
+0066 RESET ; NMI
+028E KEY_SCAN ; reads the keyboard
+02BF KEYBOARD ; keyboard part of the interrupt
+03B5 BEEPER ; DE = duration, HL = pitch
+03F8 BEEP ; the BEEP command
+04C2 SA_BYTES ; save a block (IX = start, DE = length, A = flag)
+0556 LD_BYTES ; load a block (IX = start, DE = length, A = flag, carry = load)
+0605 SAVE_ETC ; SAVE, LOAD, VERIFY, MERGE
+0D6B CLS ; clear the screen
+0DAF CL_ALL ; clear the whole display
+0DD9 CL_SET ; set the print position
+0E9B CL_ADDR ; address of a screen line
+11B7 NEW ; the NEW command
+11CB START_NEW ; reset continues here
+12A2 MAIN_EXEC ; main loop of the editor
+15D4 WAIT_KEY ; wait for a key
+15DE WAIT_KEY1
+1601 CHAN_OPEN ; open the channel for stream A (2 = screen)
+1A1B OUT_NUM_1 ; print BC as a decimal number
+1F3A PAUSE ; the PAUSE command
+203C PR_STRING ; print BC characters from DE
+2294 BORDER ; the BORDER command
+22B0 PIXEL_ADD ; address of a pixel
+22E5 PLOT_SUB ; plot a pixel (B = y, C = x)
+2D2B STACK_BC ; put BC on the calculator stack
+2DE3 PRINT_FP ; print the number on top of the calculator stack
+3D00 CHAR_SET ; the character set
+4000 SCREEN ; display file (6144 bytes)
+5800 ATTRS ; attributes (768 bytes)
+5B00 PR_BUFFER ; printer buffer
+5C00 KSTATE ; keyboard state
+5C08 LAST_K ; last key pressed
+5C09 REPDEL
+5C0A REPPER
+5C0B DEFADD
+5C0D K_DATA
+5C0E TVDATA
+5C10 STRMS ; streams
+5C36 CHARS ; character set - 256
+5C38 RASP
+5C39 PIP
+5C3A ERR_NR ; error code - 1
+5C3B FLAGS
+5C3C TV_FLAG
+5C3D ERR_SP
+5C3F LIST_SP
+5C41 MODE
+5C42 NEWPPC
+5C44 NSPPC
+5C45 PPC ; current line
+5C47 SUBPPC
+5C48 BORDCR ; border colour * 8
+5C49 E_PPC
+5C4B VARS ; start of the variables
+5C4D DEST
+5C4F CHANS ; channel data
+5C51 CURCHL
+5C53 PROG ; start of the BASIC program
+5C55 NXTLIN
+5C57 DATADD
+5C59 E_LINE
+5C5B K_CUR
+5C5D CH_ADD
+5C5F X_PTR
+5C61 WORKSP
+5C63 STKBOT
+5C65 STKEND
+5C67 BREG
+5C68 MEM
+5C6A FLAGS2
+5C6B DF_SZ
+5C6C S_TOP
+5C6E OLDPPC
+5C70 OSPCC
+5C71 FLAGX
+5C72 STRLEN
+5C74 T_ADDR
+5C76 SEED ; random number seed
+5C78 FRAMES ; frame counter (3 bytes)
+5C7B UDG ; user defined graphics
+5C7D COORDS ; last PLOT position
+5C7F P_POSN
+5C80 PR_CC
+5C82 ECHO_E
+5C84 DF_CC
+5C86 DF_CCL
+5C88 S_POSN
+5C8A S_POSNL
+5C8C SCR_CT
+5C8D ATTR_P ; permanent colours
+5C8E MASK_P
+5C8F ATTR_T ; temporary colours
+5C90 MASK_T
+5C91 P_FLAG
+5C92 MEMBOT ; calculator memory
+5CB0 NMIADD
+5CB2 RAMTOP
+5CB4 P_RAMT ; last byte of RAM

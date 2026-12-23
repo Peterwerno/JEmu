@@ -44,7 +44,13 @@ import javax.swing.SwingUtilities;
 import javax.swing.Timer;
 import javax.swing.filechooser.FileNameExtensionFilter;
 
+import org.jemu.micro.asm.AsmResult;
+import org.jemu.micro.debug.CpuDebugger;
+import org.jemu.micro.debug.SymbolTable;
+import org.jemu.micro.debug.ui.CpuDebuggerWindow;
 import org.jemu.micro.z80.cpm.CpmRunner;
+import org.jemu.micro.z80.tools.Z80Asm;
+import org.jemu.micro.z80.tools.Z80View;
 
 /**
  * Window of the CP/M machine: a Z80 with 64 KB RAM and a terminal. It runs
@@ -135,7 +141,7 @@ public class CpmViewer {
         JMenuBar bar = new JMenuBar();
 
         JMenu file = new JMenu("File");
-        JMenuItem open = new JMenuItem("Open program...");
+        JMenuItem open = new JMenuItem("Open program (.com, or Z80 assembly .asm)...");
         open.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_O, menuKey));
         open.addActionListener(e -> chooseProgram());
         file.add(open);
@@ -171,12 +177,33 @@ public class CpmViewer {
         machine.add(full);
         bar.add(machine);
 
+        JMenu debug = new JMenu("Debug");
+        JMenuItem debuggerItem = new JMenuItem("Debugger (code, registers, memory)");
+        debuggerItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_D, menuKey));
+        debuggerItem.addActionListener(e -> showDebugger());
+        debug.add(debuggerItem);
+        JMenuItem stop = new JMenuItem("Pause here and show the debugger");
+        stop.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_B, menuKey));
+        stop.addActionListener(e -> {
+            CpmRunner r = runner;
+            if (r != null) {
+                synchronized (r) {
+                    r.getDebugger().pause();
+                }
+                showDebugger();
+            }
+        });
+        debug.add(stop);
+        bar.add(debug);
+
         JMenu help = new JMenu("Help");
         JMenuItem about = new JMenuItem("About");
         about.addActionListener(e -> JOptionPane.showMessageDialog(frame,
                 "CP/M machine: Z80 (complete instruction set, passes ZEXALL),\n"
                 + "64 KB RAM, BDOS console functions 1, 2, 6, 9, 10, 11, 12.\n"
-                + "The program is loaded at 0100h; a jump to 0000h ends it.\n\n"
+                + "The program is loaded at 0100h; a jump to 0000h ends it.\n"
+                + "Z80 assembly (.asm, ORG 100H) is assembled and run; the names\n"
+                + "BDOS (0005h), FCB and TBUFF are known.\n\n"
                 + "Keys go to the program; F2 restarts, F5 pauses.",
                 "About", JOptionPane.INFORMATION_MESSAGE));
         help.add(about);
@@ -191,7 +218,7 @@ public class CpmViewer {
 
     private void chooseProgram() {
         JFileChooser chooser = new JFileChooser(prefs.get(PREF_DIR, System.getProperty("user.home")));
-        chooser.setFileFilter(new FileNameExtensionFilter("CP/M programs (*.com)", "com"));
+        chooser.setFileFilter(new FileNameExtensionFilter("CP/M programs (*.com, *.asm)", "com", "asm", "z80s"));
         if (chooser.showOpenDialog(frame) != JFileChooser.APPROVE_OPTION) {
             return;
         }
@@ -205,6 +232,15 @@ public class CpmViewer {
         byte[] code;
         try {
             code = Files.readAllBytes(file.toPath());
+            if (file.getName().toLowerCase(java.util.Locale.ROOT).endsWith(".asm")
+                    || file.getName().toLowerCase(java.util.Locale.ROOT).endsWith(".z80s")) {
+                code = assemble(new String(code, java.nio.charset.StandardCharsets.ISO_8859_1), file.getName());
+                if (code == null) {
+                    return;
+                }
+            } else {
+                programSymbols.clear();
+            }
         } catch (IOException ex) {
             JOptionPane.showMessageDialog(frame, "Cannot read " + file + ":\n" + ex.getMessage(),
                     "Open program", JOptionPane.ERROR_MESSAGE);
@@ -230,7 +266,104 @@ public class CpmViewer {
         mhz = 0;
         paused = false;
         runner = newRunner;
+        machineChanged();
         terminal.requestFocusInWindow();
+    }
+
+    // ------------------------------------------------------------------
+    // assembly and debugger
+    // ------------------------------------------------------------------
+
+    private static final SymbolTable CPM_SYMBOLS = Z80Asm.machineSymbols("cpm");
+    /** Labels of the assembled program over the CP/M names. */
+    private final SymbolTable programSymbols = SymbolTable.over(CPM_SYMBOLS);
+    private CpuDebuggerWindow debuggerWindow;
+
+    /** The program as a .COM image (from 100H), or null after showing the errors. */
+    private byte[] assemble(String source, String name) {
+        AsmResult r = Z80Asm.assemble(source, name, CPM_SYMBOLS);
+        if (r.isOk() && r.getStart() != 0x100) {
+            JOptionPane.showMessageDialog(frame, "A CP/M program starts at 0100H - put ORG 100H at the top.",
+                    "Assembly", JOptionPane.ERROR_MESSAGE);
+            return null;
+        }
+        if (!r.isOk()) {
+            javax.swing.JTextArea text = new javax.swing.JTextArea(r.describeProblems(), 12, 60);
+            text.setEditable(false);
+            JOptionPane.showMessageDialog(frame, new javax.swing.JScrollPane(text), "Errors in " + name,
+                    JOptionPane.ERROR_MESSAGE);
+            return null;
+        }
+        programSymbols.clear();
+        for (java.util.Map.Entry<String, Integer> e : r.getAddressLabels().entrySet()) {
+            programSymbols.put(e.getValue(), e.getKey(), null);
+        }
+        return r.getBytes();
+    }
+
+    private void showDebugger() {
+        CpmRunner r = runner;
+        if (r == null) {
+            JOptionPane.showMessageDialog(frame, "Open a program first.", "Debugger", JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        if (debuggerWindow == null) {
+            debuggerWindow = new CpuDebuggerWindow("JEmu - CP/M machine Debugger (Z80)", new CpuDebuggerWindow.Target() {
+                @Override
+                public Object lock() {
+                    return r;
+                }
+
+                @Override
+                public CpuDebugger debugger() {
+                    return r.getDebugger();
+                }
+
+                @Override
+                public int peek(int address) {
+                    return r.getBus().read(address);
+                }
+
+                @Override
+                public void poke(int address, int value) {
+                    r.getBus().write(address, value);
+                }
+
+                @Override
+                public void step() {
+                    try {
+                        r.debugStep();
+                    } catch (IOException ex) {
+                        output("\r\n[error: " + ex + "]\r\n");
+                    }
+                }
+
+                @Override
+                public long cycles() {
+                    return r.getCpu().getTStates();
+                }
+
+                @Override
+                public String state() {
+                    return r.isFinished() ? "The program has ended.\n"
+                            : r.isWaitingForInput() ? "The program waits for a key.\n" : "Running.\n";
+                }
+            }, new Z80View(r.getCpu()), programSymbols);
+        }
+        debuggerWindow.setVisible(true);
+        debuggerWindow.toFront();
+    }
+
+    /** A new program: the debugger follows it (breakpoints start empty). */
+    private void machineChanged() {
+        if (debuggerWindow != null) {
+            boolean visible = debuggerWindow.isVisible();
+            debuggerWindow.dispose();
+            debuggerWindow = null;
+            if (visible) {
+                SwingUtilities.invokeLater(this::showDebugger);
+            }
+        }
     }
 
     /** Console output of the program (worker thread). */
@@ -266,14 +399,17 @@ public class CpmViewer {
         long next = System.nanoTime();
         while (!closed) {
             CpmRunner r = runner;
-            if (r == null || paused || r.isFinished()) {
+            if (r == null || paused || r.isFinished() || r.getDebugger().isPaused()) {
                 sleep(20);
                 next = System.nanoTime();
                 continue;
             }
             try {
                 long slice = fullSpeed ? SLICE_FULL : SLICE_4MHZ;
-                boolean done = r.run(r.getCpu().getTStates() + slice);
+                boolean done;
+                synchronized (r) {
+                    done = r.run(r.getCpu().getTStates() + slice);
+                }
                 if (done) {
                     long t = r.getCpu().getTStates();
                     double seconds = (System.nanoTime() - startNanos) / 1e9;
@@ -338,6 +474,8 @@ public class CpmViewer {
             state = "ended";
         } else if (paused) {
             state = "paused (F5)";
+        } else if (r.getDebugger().isPaused()) {
+            state = "stopped in the debugger";
         } else if (r.isWaitingForInput()) {
             state = "waiting for input";
         } else {
@@ -349,6 +487,9 @@ public class CpmViewer {
 
     private void close() {
         closed = true;
+        if (debuggerWindow != null) {
+            debuggerWindow.dispose();
+        }
         screenTimer.stop();
         worker.interrupt();
     }

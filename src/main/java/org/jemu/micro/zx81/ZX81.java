@@ -22,8 +22,10 @@ import java.util.ArrayDeque;
 import java.util.Arrays;
 import java.util.Deque;
 
+import org.jemu.micro.debug.CpuDebugger;
 import org.jemu.micro.z80.Z80;
 import org.jemu.micro.z80.Z80Bus;
+import org.jemu.micro.z80.tools.Z80View;
 
 /**
  * The Sinclair ZX81 (1981): Z80 at 3.25 MHz, 8 KB ROM, 1 KB or 16 KB RAM
@@ -97,6 +99,7 @@ public class ZX81 implements Z80Bus {
     private final byte[] ram;
     private final int ramMask;
     private final Z80 cpu;
+    private final CpuDebugger debugger;
 
     // ULA state
     private boolean nmiEnabled;
@@ -147,6 +150,8 @@ public class ZX81 implements Z80Bus {
         this.ram = new byte[ramKB * 1024];
         this.ramMask = ram.length - 1;
         this.cpu = new Z80(this);
+        this.debugger = new CpuDebugger(cpu::getPC, cpu::getSP);
+        this.debugger.setReturnTest(a -> Z80View.isReturn(this::peek, a));
         reset();
     }
 
@@ -213,9 +218,24 @@ public class ZX81 implements Z80Bus {
     public long run(long tstates) {
         long done = 0;
         while (done < tstates) {
+            if (debugger.check(cpu.getPC())) {
+                break;                              // held by the debugger
+            }
             done += step();
         }
         return done;
+    }
+
+    public CpuDebugger getDebugger() {
+        return debugger;
+    }
+
+    /** The ULA, for the debugger. */
+    public String debugState() {
+        return String.format("Frames %,d, line counter %d, raster line %d, %s%nNMI generator %s, %s%n",
+                frames, lineCounter, rasterY, vsync ? "VSYNC" : "no VSYNC",
+                isNmiEnabled() ? "on (SLOW mode)" : "off (FAST mode or no display)",
+                noSignal ? "no picture" : "picture");
     }
 
     /** Runs one 50 Hz frame worth of T-states (20 ms). */

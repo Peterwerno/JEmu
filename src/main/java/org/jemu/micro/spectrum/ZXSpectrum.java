@@ -18,7 +18,9 @@
  */
 package org.jemu.micro.spectrum;
 
+import org.jemu.micro.debug.CpuDebugger;
 import org.jemu.micro.z80.Z80;
+import org.jemu.micro.z80.tools.Z80View;
 import org.jemu.micro.z80.Z80Bus;
 
 /**
@@ -105,6 +107,11 @@ public final class ZXSpectrum implements Z80Bus {
     }
 
     private final Z80 cpu = new Z80(this);
+    private final CpuDebugger debugger = new CpuDebugger(cpu::getPC, cpu::getSP);
+
+    {
+        debugger.setReturnTest(a -> Z80View.isReturn(this::peek, a));
+    }
     private final byte[] memory = new byte[0x10000];
     private final int[] keyRows = new int[8];
     private final int[] screen = new int[SCREEN_WIDTH * SCREEN_HEIGHT];
@@ -179,9 +186,47 @@ public final class ZXSpectrum implements Z80Bus {
     /** Runs one frame (69,888 T-states). */
     public void runFrame() {
         while (frameT < T_PER_FRAME) {
+            if (debugger.check(cpu.getPC())) {
+                return;                             // held by the debugger
+            }
             step();
         }
         endFrame();
+    }
+
+    public CpuDebugger getDebugger() {
+        return debugger;
+    }
+
+    /**
+     * One instruction for the debugger (also while it holds the machine);
+     * the picture shows what is drawn so far.
+     */
+    public void debugStep() {
+        step();
+        if (frameT >= T_PER_FRAME) {
+            endFrame();
+        } else {
+            renderTo(frameT);
+            System.arraycopy(screen, 0, picture, 0, screen.length);
+        }
+    }
+
+    /** The ULA and the tape, for the debugger. */
+    public String debugState() {
+        StringBuilder sb = new StringBuilder();
+        sb.append(String.format("Frame %,d, T-state %d of %d (line %d)%n", frames, frameT, T_PER_FRAME,
+                frameT / T_PER_LINE));
+        sb.append(String.format("Border %d, INT line %s%n", border, frameT < 32 ? "active" : "inactive"));
+        sb.append("Tape: ").append(tape.getBlocks().isEmpty() ? "none"
+                : (tape.getPosition() + "/" + tape.getBlocks().size() + (tape.isPlaying() ? " playing" : "")))
+                .append(fastLoad ? " (fast load)" : "").append('\n');
+        sb.append("Keyboard rows:");
+        for (int r = 0; r < 8; r++) {
+            sb.append(String.format(" %02X", keyRows[r]));
+        }
+        sb.append('\n');
+        return sb.toString();
     }
 
     /** One instruction (or an accepted interrupt), with the tape traps. */

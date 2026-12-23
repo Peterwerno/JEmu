@@ -59,6 +59,11 @@ import javax.swing.SwingUtilities;
 import javax.swing.Timer;
 import javax.swing.filechooser.FileNameExtensionFilter;
 
+import org.jemu.micro.debug.CpuDebugger;
+import org.jemu.micro.debug.SymbolTable;
+import org.jemu.micro.debug.ui.CpuDebuggerWindow;
+import org.jemu.micro.z80.tools.Z80Asm;
+import org.jemu.micro.z80.tools.Z80View;
 import org.jemu.micro.zx81.ZX81;
 import org.jemu.micro.zx81.ZX81.Key;
 import org.jemu.micro.zx81.ZX81Tape;
@@ -235,6 +240,23 @@ public class ZX81Viewer {
         view.add(showKeyboard);
         bar.add(view);
 
+        JMenu debug = new JMenu("Debug");
+        JMenuItem debuggerItem = new JMenuItem("Debugger (code, registers, memory)");
+        debuggerItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_D, menuKey));
+        debuggerItem.addActionListener(e -> showDebugger());
+        debug.add(debuggerItem);
+        JMenuItem stop = new JMenuItem("Pause here and show the debugger");
+        stop.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_B, menuKey));
+        stop.addActionListener(e -> {
+            ZX81 m = zx;
+            synchronized (m) {
+                m.getDebugger().pause();
+            }
+            showDebugger();
+        });
+        debug.add(stop);
+        bar.add(debug);
+
         JMenu help = new JMenu("Help");
         JMenuItem keys = new JMenuItem("Keyboard");
         keys.addActionListener(e -> JOptionPane.showMessageDialog(frame,
@@ -284,6 +306,70 @@ public class ZX81Viewer {
         zx = fresh;
         programName = "";
         shownFrame = -1;
+        machineChanged();
+    }
+
+    // ------------------------------------------------------------------
+    // debugger
+    // ------------------------------------------------------------------
+
+    private static final SymbolTable ZX81_SYMBOLS = Z80Asm.machineSymbols("zx81");
+    private CpuDebuggerWindow debuggerWindow;
+
+    private void showDebugger() {
+        if (debuggerWindow == null) {
+            ZX81 m = zx;
+            debuggerWindow = new CpuDebuggerWindow("JEmu - ZX81 Debugger (Z80)", new CpuDebuggerWindow.Target() {
+                @Override
+                public Object lock() {
+                    return m;
+                }
+
+                @Override
+                public CpuDebugger debugger() {
+                    return m.getDebugger();
+                }
+
+                @Override
+                public int peek(int address) {
+                    return m.peek(address);
+                }
+
+                @Override
+                public void poke(int address, int value) {
+                    m.poke(address, value);
+                }
+
+                @Override
+                public void step() {
+                    m.step();
+                }
+
+                @Override
+                public long cycles() {
+                    return m.getCpu().getTStates();
+                }
+
+                @Override
+                public String state() {
+                    return m.debugState();
+                }
+            }, new Z80View(m.getCpu()), ZX81_SYMBOLS);
+        }
+        debuggerWindow.setVisible(true);
+        debuggerWindow.toFront();
+    }
+
+    /** A new machine: the debugger follows it (breakpoints start empty). */
+    private void machineChanged() {
+        if (debuggerWindow != null) {
+            boolean visible = debuggerWindow.isVisible();
+            debuggerWindow.dispose();
+            debuggerWindow = null;
+            if (visible) {
+                SwingUtilities.invokeLater(this::showDebugger);
+            }
+        }
     }
 
     private void chooseProgram() {
@@ -316,7 +402,7 @@ public class ZX81Viewer {
         long next = System.nanoTime();
         while (!closed) {
             ZX81 m = zx;
-            if (paused) {
+            if (paused || m.getDebugger().isPaused()) {
                 sleep(20);
                 next = System.nanoTime();
                 continue;
@@ -393,7 +479,8 @@ public class ZX81Viewer {
     private void refresh() {
         ZX81 m = zx;
         long f = m.getFrames();
-        if (f != shownFrame) {
+        boolean held = m.getDebugger().isPaused();
+        if (f != shownFrame || held) {
             shownFrame = f;
             m.getScreen(pixels);
             image.setRGB(0, 0, ZX81.SCREEN_WIDTH, ZX81.SCREEN_HEIGHT, pixels, 0, ZX81.SCREEN_WIDTH);
@@ -413,6 +500,9 @@ public class ZX81Viewer {
         }
         if (paused) {
             sb.append(" - paused (F5)");
+        }
+        if (held) {
+            sb.append(" - stopped in the debugger (F5 there runs on)");
         }
         status.setText(sb.toString());
     }
@@ -508,6 +598,9 @@ public class ZX81Viewer {
 
     private void close() {
         closed = true;
+        if (debuggerWindow != null) {
+            debuggerWindow.dispose();
+        }
         repaintTimer.stop();
         KeyboardFocusManager.getCurrentKeyboardFocusManager().removeKeyEventDispatcher(keyDispatcher);
     }

@@ -46,7 +46,9 @@ Packages:
 |---|---|
 | `org.jemu.micro` | base interfaces and classes: `CPU`, `Debugger`, `Memory`, `IO`, exceptions |
 | `org.jemu.micro.debug` | generic debugger GUI for every `Debugger` |
-| `org.jemu.micro.z80` | Zilog Z80 (complete, passes ZEXALL), debugger |
+| `org.jemu.micro.z80` | Zilog Z80 (complete, passes ZEXALL); `tools.Z80Asm` (assembler), `tools.Z80Disasm`, `tools.Z80View` (for the debugger) |
+| `org.jemu.micro.asm` | The assembler engine shared by the 8080 and Z80 assemblers (`Assembler`, `AsmResult`) |
+| `org.jemu.micro.debug` | `CpuDebugger` (breakpoints, stepping), `SymbolTable`, `CpuView`, `ui.CpuDebuggerWindow` - the debugger for the 8080 and Z80 machines |
 | `org.jemu.micro.mos6502` | `M6502Debugger`, `M6502Symbols`, `ui.M6502DebuggerWindow`; MOS 6502 and 6510 (complete, cycle exact, passes Klaus Dormann's and Tom Harte's tests), disassembler; `tools.M6502Asm` assembler |
 | `org.jemu.micro.kim1` | MOS KIM-1: `KIM1`, `MOS6530` (RRIOT), `KIM1Program` (paper tape, Intel HEX), `ui.KIM1Viewer` |
 | `org.jemu.micro.c64` | Commodore 64: `C64` (memory map, bus, keyboard), `VIC6569` (VIC-II, PAL), `MOS6526` (CIA), `SID6581` (sound), `D64` (disk images), `ui.C64Viewer` |
@@ -152,6 +154,42 @@ The ROMs (© Commodore) are not part of JEmu: `basic.901226-01.bin`,
 `kernal.901227-03.bin` and `characters.901225-01.bin` from
 bio.nic.funet.fi/pub/cbm/firmware/computers/c64/ go to
 `src/main/resources/c64/` (or choose their folder when JEmu asks).
+
+## Z80 and 8080 debugger and assemblers
+
+*Debug → Debugger* (Cmd/Ctrl+D) in the windows of the ZX Spectrum, ZX81,
+CP/M machine and Altair 8800 opens the debugger; *Pause here*
+(Cmd/Ctrl+B) stops the machine first. It shows the disassembly (all Z80
+instructions including the undocumented ones, marked) with names from a
+symbol file - `src/main/resources/z80/spectrum48.sym` (ROM routines such as
+`CLS`, `CHAN_OPEN`, `BEEPER` and the system variables), `zx81.sym`,
+`cpm.sym` - and the labels of an assembled program, the registers (editable
+while paused; for the Z80 also the second set, I, R and IM), flags and
+interrupt state, the stack, a memory dump (double-click to change a byte)
+and the state of the machine. Keys as in the 6502 debugger: F5 run/pause,
+F7 step, F8 step over (CALL, RST, DJNZ, LDIR & Co.), Shift+F8 step out (runs
+until a RET has returned), F4 run to the line, F9 or a click in the first
+column sets a breakpoint. *Assemble at* below the code writes single
+instructions into memory.
+
+`Z80Asm` (package `org.jemu.micro.z80.tools`) is a two-pass assembler with
+Zilog's mnemonics: all instructions including the undocumented ones,
+`(IX+d)`, labels, `EQU`/`SET`/`=`, `ORG`, `DB`/`DEFB`/`DEFM`, `DW`/`DEFW`,
+`DS`/`DEFS`, `END entry`, numbers in the usual notations (`0FFH`, `$FF`,
+`#FF`, `0xFF`, `%1010`, `'c'`, `"c"`) and expressions with `HIGH`, `LOW`,
+`SHL`, `AND` and so on. Its instruction table is built from the
+disassembler, so the two always agree (every instruction is tested both
+ways). `I8080Asm` uses the same engine with Intel's 8080 mnemonics.
+
+    java -cp jemu.jar org.jemu.micro.z80.tools.Z80Asm --spectrum prog.asm prog.bin -l prog.lst
+
+Machine code in the machines:
+- **ZX Spectrum:** *File → Load and run machine code (.asm)* (Cmd/Ctrl+R
+  assembles again) resets the Spectrum, puts the code into memory and types
+  `RANDOMIZE USR` with the entry address; the ROM names are known. Example:
+  *File → Examples → RAINBOW*.
+- **CP/M machine:** *File → Open program* also takes Z80 assembly (`ORG 100H`).
+- **Altair 8800:** 8080 assembly, *File → Load and run*.
 
 ## 6502 debugger
 
