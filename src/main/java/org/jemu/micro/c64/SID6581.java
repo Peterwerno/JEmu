@@ -27,8 +27,28 @@ package org.jemu.micro.c64;
  * follows Dag Lem's reSID: 24-bit phase accumulators, the 23-bit noise
  * shift register, the ADSR rate counter with the period table of the chip
  * (and its "ADSR bug" when the rate is lowered) and the exponential decay.
- * Combined waveforms are approximated by AND; the filter is a two-pole
- * state variable filter computed at the output sample rate.
+ * <p>
+ * Two chip models: the 6581 of the original C64 and the 8580 of the C64C.
+ * They differ where the analogue parts show:
+ * <ul>
+ * <li>Combined waveforms (e.g. triangle + sawtooth): the waveform outputs
+ * are simply wired together on the chip, and a 0 bit pulls its neighbours
+ * down. JEmu models this with its own approximation - each bit of the AND
+ * of the waveforms survives only if enough of its neighbours (weighted by
+ * distance) are 1 too. On the 6581 the pull is strong (these sounds are
+ * quiet and thin, with pulse almost silent), on the 8580 weak (closer to
+ * AND, louder). This is a model, not a measurement of a real chip.</li>
+ * <li>The filter: a two-pole state variable filter (in the stable
+ * "topology preserving" form, so high cutoffs work at 44.1 kHz). The 8580's
+ * cutoff rises linearly from about 30 Hz to 12 kHz over the register; the
+ * 6581's follows a curve - it never goes much below 200 Hz, stays low over
+ * the first half of the register and rises steeply in the second (typical
+ * values; real 6581 chips differ a lot from each other). The 6581's
+ * resonance is weaker.</li>
+ * <li>The 6581 has a DC offset at its output, so writing the volume
+ * register makes a click - which is how C64 programs play samples
+ * ("digis"). On the 8580 they are almost silent.</li>
+ * </ul>
  * <p>
  * The output is 16-bit mono at {@link #SAMPLE_RATE}, collected in a ring
  * buffer and taken with {@link #readSamples(short[], int)}.
@@ -41,7 +61,56 @@ public class SID6581 {
     private static final int[] RATE_PERIOD = {
         9, 32, 63, 95, 149, 220, 267, 313, 392, 977, 1954, 3126, 3907, 11720, 19532, 31251};
 
+    /** The chip: the 6581 (original C64) or the 8580 (C64C). */
+    public enum Model {
+        MOS6581, MOS8580
+    }
+
+    // combined waveforms: the AND of the waveforms -> the pulled-down output
+    private static final int[] COMBINED_6581 = pullTable(0.80, 0.60);
+    private static final int[] COMBINED_PULSE_6581 = pullTable(0.85, 0.75);
+    private static final int[] COMBINED_8580 = pullTable(0.55, 0.45);
+    private static final int[] COMBINED_PULSE_8580 = pullTable(0.60, 0.50);
+
+    /**
+     * For every 12-bit pattern: a 1 bit stays only if the weighted share of
+     * 1 bits around it (weight = base^distance) reaches the threshold.
+     */
+    private static int[] pullTable(double base, double threshold) {
+        double[] w = new double[12];
+        for (int d = 0; d < 12; d++) {
+            w[d] = Math.pow(base, d);
+        }
+        int[] table = new int[4096];
+        for (int a = 0; a < 4096; a++) {
+            int out = 0;
+            for (int i = 0; i < 12; i++) {
+                if ((a & (1 << i)) == 0) {
+                    continue;
+                }
+                double ones = 0;
+                double all = 0;
+                for (int j = 0; j < 12; j++) {
+                    double x = w[Math.abs(i - j)];
+                    all += x;
+                    if ((a & (1 << j)) != 0) {
+                        ones += x;
+                    }
+                }
+                if (ones / all >= threshold) {
+                    out |= 1 << i;
+                }
+            }
+            table[a] = out;
+        }
+        return table;
+    }
+
+    /** Cutoff of a typical 6581 (Hz) at register values 0, 256, ... 2048. */
+    private static final double[] CUTOFF_6581 = {220, 230, 280, 420, 800, 1800, 3800, 7000, 11_000};
+
     private final Voice[] voices = {new Voice(), new Voice(), new Voice()};
+    private Model model = Model.MOS6581;
     private final int[] regs = new int[32];
     private int busLatch;
 
@@ -50,8 +119,8 @@ public class SID6581 {
     private int filterResonance;
     private int filterRouting;
     private int modeVolume;
-    private double lp;
-    private double bp;
+    private double ic1;             // the two integrators of the filter
+    private double ic2;
 
     // output
     private final double cyclesPerSample;
@@ -68,7 +137,33 @@ public class SID6581 {
         voices[0].syncSource = voices[2];
         voices[1].syncSource = voices[0];
         voices[2].syncSource = voices[1];
+        setModel(Model.MOS6581);
         reset();
+    }
+
+    /** Chooses the chip; the registers and the sound going on stay. */
+    public final void setModel(Model m) {
+        model = m;
+        for (Voice v : voices) {
+            v.combined = m == Model.MOS6581 ? COMBINED_6581 : COMBINED_8580;
+            v.combinedPulse = m == Model.MOS6581 ? COMBINED_PULSE_6581 : COMBINED_PULSE_8580;
+        }
+    }
+
+    public Model getModel() {
+        return model;
+    }
+
+    /** The filter's cutoff frequency for the current register value and chip. */
+    public double cutoffHz() {
+        if (model == Model.MOS8580) {
+            return 30 + filterCutoff * (12_000.0 / 2047);
+        }
+        double x = filterCutoff / 256.0;
+        int i = Math.min(7, (int) x);
+        double t = x - i;
+        // between the points on a log scale: the curve is roughly exponential
+        return Math.exp(Math.log(CUTOFF_6581[i]) * (1 - t) + Math.log(CUTOFF_6581[i + 1]) * t);
     }
 
     public void reset() {
@@ -77,7 +172,7 @@ public class SID6581 {
             v.reset();
         }
         filterCutoff = filterResonance = filterRouting = modeVolume = 0;
-        lp = bp = 0;
+        ic1 = ic2 = 0;
     }
 
     // ------------------------------------------------------------------
@@ -197,13 +292,20 @@ public class SID6581 {
         sumFiltered = sumDirect = 0;
         sumCycles = 0;
 
-        // cutoff: about 30 Hz .. 12 kHz over the 11-bit register
-        double fc = 30 + filterCutoff * (12_000.0 / 2047);
-        double f = 2 * Math.sin(Math.PI * Math.min(fc, SAMPLE_RATE / 4.0) / SAMPLE_RATE);
-        double q = 1.0 / (0.707 + filterResonance * (1.7 / 15));    // damping
-        double hp = in - lp - q * bp;
-        bp += f * hp;
-        lp += f * bp;
+        // state variable filter, "topology preserving" form (stable up to fs/2)
+        double g = Math.tan(Math.PI * Math.min(cutoffHz(), 0.45 * SAMPLE_RATE) / SAMPLE_RATE);
+        // damping 1/Q: Q from 0.707 up to about 2 (6581) or 4 (8580)
+        double k = model == Model.MOS6581 ? 1.414 - filterResonance * ((1.414 - 0.5) / 15)
+                : 1.414 - filterResonance * ((1.414 - 0.25) / 15);
+        double a1 = 1 / (1 + g * (g + k));
+        double a2 = g * a1;
+        double a3 = g * a2;
+        double v3 = in - ic2;
+        double bp = a1 * ic1 + a2 * v3;
+        double lp = ic2 + a2 * ic1 + a3 * v3;
+        ic1 = 2 * bp - ic1;
+        ic2 = 2 * lp - ic2;
+        double hp = in - k * bp - lp;
         double out = 0;
         if ((modeVolume & 0x10) != 0) {
             out += lp;
@@ -215,9 +317,10 @@ public class SID6581 {
             out += hp;
         }
         // the 6581 has a DC offset at the output: volume changes are audible ("digis")
-        double mix = (out + dry + 0x380) * (modeVolume & 0x0F) / 15.0;
+        int offset = model == Model.MOS6581 ? 0x380 : 0x30;
+        double mix = (out + dry + offset) * (modeVolume & 0x0F) / 15.0;
         int sample = (int) (mix * 3.2);
-        sample = Math.max(-32768, Math.min(32767, sample - 0x380 * 3));
+        sample = Math.max(-32768, Math.min(32767, sample - (int) (offset * 3.2)));
         ring[ringWrite] = (short) sample;
         ringWrite = (ringWrite + 1) & (ring.length - 1);
         if (ringWrite == ringRead) {
@@ -256,6 +359,8 @@ public class SID6581 {
                     (v.control & 2) != 0 ? " sync" : "", (v.control & 4) != 0 ? " ring" : "",
                     v.attack, v.decay, v.sustain, v.release, v.envelope));
         }
+        sb.append(String.format("  chip %s, filter at %.0f Hz%n", model == Model.MOS6581 ? "6581" : "8580",
+                cutoffHz()));
         sb.append(String.format("  filter: cutoff %03X resonance %X routing %X  %s%s%s%s  volume %d",
                 filterCutoff, filterResonance, filterRouting,
                 (modeVolume & 0x10) != 0 ? "LP " : "", (modeVolume & 0x20) != 0 ? "BP " : "",
@@ -277,6 +382,8 @@ public class SID6581 {
 
     private static final class Voice {
         Voice syncSource;
+        int[] combined;
+        int[] combinedPulse;
 
         // oscillator
         int freq;
@@ -374,6 +481,10 @@ public class SID6581 {
             if ((wave & 4) != 0) {                // pulse
                 boolean high = (control & 0x08) != 0 || (accumulator >> 12) >= pw;
                 out &= high ? 0xFFF : 0;
+            }
+            if (wave != 1 && wave != 2 && wave != 4 && wave < 8) {
+                // two or three waveforms at once: the bits pull each other down
+                out = ((wave & 4) != 0 ? combinedPulse : combined)[out];
             }
             if ((wave & 8) != 0) {                // noise
                 // bits 22 20 16 13 11 7 4 2 of the shift register

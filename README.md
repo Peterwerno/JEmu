@@ -131,7 +131,15 @@ cycles too), two 6526 CIAs with timers, time of day and the keyboard matrix,
 and the 6581 SID: three voices with triangle, sawtooth, pulse and noise, ring
 modulation and sync, ADSR envelopes with the chip's rate table, the filter
 (low, band and high pass with resonance) and the volume - played through
-Java Sound (Machine → Sound switches it off).
+Java Sound (Machine → Sound switches it off). *Machine → SID chip* chooses
+the 6581 of the original C64 or the 8580 of the C64C. They differ in their
+analogue parts: the 6581's filter cutoff follows a curve (about 220 Hz to
+11 kHz, low over the first half of the register - typical values, real
+chips vary), the 8580's rises linearly to 12 kHz with stronger resonance;
+combined waveforms (e.g. triangle + sawtooth) are thin and quiet on the
+6581 and louder on the 8580 - JEmu models how the wired-together waveform
+bits pull each other down, it does not copy measured tables; and only the
+6581 plays samples ("digis") through its volume register.
 
 Type as on the PC keyboard - symbols such as `" $ ( ) + - * / = < > : ;` give
 the same character on the C64. Enter = RETURN, Backspace = DEL, Home = CLR/HOME,

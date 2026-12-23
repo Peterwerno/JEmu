@@ -98,6 +98,7 @@ public class C64Viewer {
     private static final String PREF_JOY = "c64Joystick";
     private static final String PREF_JOY_KEYS = "c64JoystickKeys";
     private static final String PREF_SOUND = "c64Sound";
+    private static final String PREF_SID = "c64SidModel";
 
     private final Preferences prefs = Preferences.userNodeForPackage(C64Viewer.class);
     private final JFrame frame = new JFrame("JEmu - Commodore 64");
@@ -135,6 +136,7 @@ public class C64Viewer {
     /** The cartridge in the expansion port, or null; it stays in through resets and power cycles. */
     private Cartridge cartridge;
     private volatile boolean soundOn;
+    private volatile SID6581.Model sidModel = SID6581.Model.MOS6581;
     private SourceDataLine audio;
     private final short[] samples = new short[8192];
     private final byte[] audioBytes = new byte[2 * 8192];
@@ -149,6 +151,12 @@ public class C64Viewer {
         joystickPort = prefs.getInt(PREF_JOY, 0);
         joystickKeys = prefs.getInt(PREF_JOY_KEYS, 0);
         soundOn = prefs.getBoolean(PREF_SOUND, true);
+        try {
+            sidModel = SID6581.Model.valueOf(prefs.get(PREF_SID, "MOS6581"));
+        } catch (IllegalArgumentException ex) {
+            sidModel = SID6581.Model.MOS6581;
+        }
+        c64.getSid().setModel(sidModel);
 
         frame.setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
         frame.setJMenuBar(createMenu());
@@ -306,6 +314,25 @@ public class C64Viewer {
             prefs.putBoolean(PREF_SOUND, soundOn);
         });
         machine.add(sound);
+        JMenu chip = new JMenu("SID chip");
+        javax.swing.ButtonGroup chips = new javax.swing.ButtonGroup();
+        String[][] models = {{"MOS6581", "6581 - the original C64 (filter curve, loud digis)"},
+            {"MOS8580", "8580 - the C64C (linear filter, louder combined waveforms)"}};
+        for (String[] mdl : models) {
+            javax.swing.JRadioButtonMenuItem item = new javax.swing.JRadioButtonMenuItem(mdl[1],
+                    sidModel.name().equals(mdl[0]));
+            item.addActionListener(e -> {
+                sidModel = SID6581.Model.valueOf(mdl[0]);
+                prefs.put(PREF_SID, mdl[0]);
+                C64 m = c64;
+                synchronized (m) {
+                    m.getSid().setModel(sidModel);
+                }
+            });
+            chips.add(item);
+            chip.add(item);
+        }
+        machine.add(chip);
         machine.addSeparator();
         JCheckBoxMenuItem drive = new JCheckBoxMenuItem("Real 1541 drive (Commodore DOS, fast loaders)",
                 realDrive && rom1541 != null);
@@ -505,6 +532,7 @@ public class C64Viewer {
             }
         }
         C64 m = new C64(roms[0], roms[1], roms[2]);
+        m.getSid().setModel(sidModel);
         if (realDrive && rom1541 != null) {
             m.setDrive(rom1541);
         }
