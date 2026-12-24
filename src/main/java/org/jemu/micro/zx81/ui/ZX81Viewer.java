@@ -81,6 +81,8 @@ public class ZX81Viewer {
     private static final String PREF_ROM = "zx81Rom";
     private static final String PREF_DIR = "zx81Directory";
     private static final String PREF_RAM = "zx81Ram";
+    private static final String PREF_WRX = "zx81Wrx";
+    private static final String PREF_RAM8K = "zx81Ram8k";
     private static final String PREF_FULL = "zx81FullSpeed";
     private static final String PREF_EDITION = "zx81Edition";
     private static final String PREF_KEYBOARD = "zx81Keyboard";
@@ -121,6 +123,8 @@ public class ZX81Viewer {
         this.rom = rom;
         fullSpeed = prefs.getBoolean(PREF_FULL, false);
         zx = new ZX81(rom, prefs.getInt(PREF_RAM, 16));
+        zx.setWrx(prefs.getBoolean(PREF_WRX, true));
+        zx.setRam8k(prefs.getBoolean(PREF_RAM8K, false));
         zx.startRecording();
 
         frame.setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
@@ -201,6 +205,18 @@ public class ZX81Viewer {
             ram.add(item);
             machine.add(item);
         }
+        JCheckBoxMenuItem wrx = new JCheckBoxMenuItem("RAM answers during refresh (WRX hi-res)", zx.isWrx());
+        wrx.addActionListener(e -> {
+            prefs.putBoolean(PREF_WRX, wrx.isSelected());
+            zx.setWrx(wrx.isSelected());
+        });
+        machine.add(wrx);
+        JCheckBoxMenuItem ram8k = new JCheckBoxMenuItem("Static RAM at 8-16K (hi-res modification)", zx.isRam8k());
+        ram8k.addActionListener(e -> {
+            prefs.putBoolean(PREF_RAM8K, ram8k.isSelected());
+            newMachine(zx.getRamSize() / 1024);
+        });
+        machine.add(ram8k);
         JMenu roms = new JMenu("ROM");
         ButtonGroup romGroup = new ButtonGroup();
         String current = prefs.get(PREF_EDITION, "");
@@ -302,6 +318,8 @@ public class ZX81Viewer {
 
     private void newMachine(int ramKB) {
         ZX81 fresh = new ZX81(rom, ramKB);
+        fresh.setWrx(prefs.getBoolean(PREF_WRX, true));
+        fresh.setRam8k(prefs.getBoolean(PREF_RAM8K, false));
         fresh.startRecording();
         zx = fresh;
         programName = "";

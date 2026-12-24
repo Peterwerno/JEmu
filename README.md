@@ -391,6 +391,16 @@ NMI generator counts the lines in SLOW mode and IN/OUT on port FE make the
 vertical sync. So FAST mode (no picture while computing) and SLOW mode work
 like the original.
 
+Hi-res works the way the hardware allows it: the ULA can only change the
+ROM's address lines, so with the I register in the ROM the patterns come
+from the ROM (pseudo hi-res, other ROM bytes as patterns), and with I in RAM
+the RAM itself answers the refresh address I * 256 + R - WRX true hi-res,
+where a row of NOPs lets R count through a bitmap line. *Machine → RAM
+answers during refresh* (on by default) is the internal RAM or a RAM pack
+that can do this; switched off, patterns from RAM stay white, as with most
+unmodified 16 KB packs. *Machine → Static RAM at 8-16K* adds the RAM that
+many hi-res programs need there.
+
 Keys: letters, digits, Enter, Space, Shift and `.` as on the ZX81; symbols
 such as `"` `$` `(` `+` `=` as on the PC keyboard; Backspace = RUBOUT, cursor
 keys = Shift+5..8, Esc = BREAK. *View → ZX81 keyboard* (Cmd/Ctrl+K) shows the

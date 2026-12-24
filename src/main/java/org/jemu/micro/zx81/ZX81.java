@@ -41,6 +41,16 @@ import org.jemu.micro.z80.tools.Z80View;
  * mode and programs that change the display tricks work as on the real
  * machine.
  * <p>
+ * Hi-res: the ULA changes only the ROM's address lines (they hang on
+ * resistors); RAM sees the CPU's own refresh address I * 256 + R. So with I
+ * in the ROM, every pattern comes from the ROM ("pseudo hi-res" picks other
+ * ROM bytes as patterns), and with I in RAM the pattern is the RAM byte at
+ * I * 256 + R - if the RAM answers during refresh cycles. That is "WRX"
+ * true hi-res: the program executes a row of NOPs, R counts through the
+ * bytes of a bitmap line. The internal 1 KB RAM answers; many 16 KB RAM
+ * packs only after a modification ({@link #setWrx}). Some hi-res programs
+ * also want static RAM at 8-16K ({@link #setRam8k}).
+ * <p>
  * The ROM is not part of JEmu; it is given to the constructor.
  */
 public class ZX81 implements Z80Bus {
@@ -97,6 +107,9 @@ public class ZX81 implements Z80Bus {
 
     private final byte[] rom;
     private final byte[] ram;
+    private final byte[] ram8k = new byte[0x2000];
+    private boolean ram8kEnabled;
+    private boolean wrx = true;
     private final int ramMask;
     private final Z80 cpu;
     private final CpuDebugger debugger;
@@ -158,6 +171,7 @@ public class ZX81 implements Z80Bus {
     /** Power on: RAM cleared, CPU reset. */
     public final void reset() {
         Arrays.fill(ram, (byte) 0);
+        Arrays.fill(ram8k, (byte) 0);
         cpu.reset();
         nmiEnabled = false;
         vsync = false;
@@ -177,6 +191,28 @@ public class ZX81 implements Z80Bus {
 
     public int getRamSize() {
         return ram.length;
+    }
+
+    /**
+     * Whether the RAM answers during refresh cycles (WRX hi-res). True for
+     * the internal 1 KB RAM and modified RAM packs; without it a pattern
+     * fetch from RAM gives nothing (white).
+     */
+    public void setWrx(boolean on) {
+        wrx = on;
+    }
+
+    public boolean isWrx() {
+        return wrx;
+    }
+
+    /** Static RAM at 2000-3FFF (and its echo at A000-BFFF), a common hi-res modification. */
+    public void setRam8k(boolean on) {
+        ram8kEnabled = on;
+    }
+
+    public boolean isRam8k() {
+        return ram8kEnabled;
     }
 
     // ------------------------------------------------------------------
@@ -291,6 +327,9 @@ public class ZX81 implements Z80Bus {
     @Override
     public int read(int address) {
         if ((address & 0x4000) == 0) {
+            if (ram8kEnabled && (address & 0x2000) != 0) {
+                return ram8k[address & 0x1FFF] & 0xFF;   // 2000-3FFF, echo A000-BFFF
+            }
             return rom[address & 0x1FFF] & 0xFF; // 0000-3FFF and the echo at 8000-BFFF
         }
         return ram[address & ramMask] & 0xFF;    // 4000-7FFF and the echo at C000-FFFF
@@ -300,7 +339,14 @@ public class ZX81 implements Z80Bus {
     public void write(int address, int value) {
         if ((address & 0x4000) != 0) {
             ram[address & ramMask] = (byte) value;
+        } else if (ram8kEnabled && (address & 0x2000) != 0) {
+            ram8k[address & 0x1FFF] = (byte) value;
         }
+    }
+
+    /** Is there RAM at this address (where the ULA can't change the address)? */
+    private boolean isRam(int address) {
+        return (address & 0x4000) != 0 || (ram8kEnabled && (address & 0x2000) != 0);
     }
 
     @Override
@@ -308,7 +354,13 @@ public class ZX81 implements Z80Bus {
         int v = read(address);
         if ((address & 0x8000) != 0 && (v & 0x40) == 0) {
             // display file: the ULA puts a NOP on the bus and shows the character
-            int pattern = read((cpu.getI() << 8) | ((v & 0x3F) << 3) | lineCounter);
+            int refresh = (cpu.getI() << 8) | (cpu.getR() & 0xFF);
+            int pattern;
+            if (isRam(refresh)) {
+                pattern = wrx ? read(refresh) : 0x00;     // RAM sees the refresh address itself
+            } else {
+                pattern = rom[((refresh & 0xFE00) | ((v & 0x3F) << 3) | lineCounter) & 0x1FFF] & 0xFF;
+            }
             if ((v & 0x80) != 0) {
                 pattern ^= 0xFF;
             }
@@ -316,6 +368,11 @@ public class ZX81 implements Z80Bus {
             return 0x00;
         }
         return v;
+    }
+
+    /** The raster being drawn (for tests): the pixel at x, y. */
+    int rasterPixel(int x, int y) {
+        return raster[y * RASTER_WIDTH + x];
     }
 
     private void drawByte(int pattern) {
