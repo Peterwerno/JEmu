@@ -280,13 +280,13 @@ public final class Z80Asm extends Assembler {
         return out;
     }
 
-    /** The names of a machine's ROM and system variables: "spectrum48", "zx81" or "cpm". */
+    /** The names of a machine's ROM and system variables: "spectrum48", "zx81", "cpm" or "sms". */
     public static SymbolTable machineSymbols(String machine) {
         return SymbolTable.resource("/z80/" + machine + ".sym");
     }
 
     /**
-     * {@code Z80Asm [--spectrum|--zx81|--cpm] source.asm [out.bin|out.hex|out.com] [-l listing]};
+     * {@code Z80Asm [--spectrum|--zx81|--cpm|--sms] source.asm [out.bin|out.hex|out.com] [-l listing]};
      * the option makes the names of that machine's ROM known.
      */
     public static void main(String[] args) throws IOException {
@@ -297,6 +297,7 @@ public final class Z80Asm extends Assembler {
                 case "--spectrum" -> names = machineSymbols("spectrum48");
                 case "--zx81" -> names = machineSymbols("zx81");
                 case "--cpm" -> names = machineSymbols("cpm");
+                case "--sms" -> names = machineSymbols("sms");
                 default -> rest.add(a);
             }
         }
@@ -308,6 +309,6 @@ public final class Z80Asm extends Assembler {
             } catch (IOException ex) {
                 throw new UncheckedIOException(ex);
             }
-        }, "Z80Asm [--spectrum|--zx81|--cpm]");
+        }, "Z80Asm [--spectrum|--zx81|--cpm|--sms]");
     }
 }

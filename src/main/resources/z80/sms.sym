@@ -1,0 +1,7 @@
+# Sega Master System: the memory map (JEmu's own names)
+C000 RAM ; 8 KB of RAM, mirrored at E000
+DFF0 RAM_TOP ; the usual top of the stack (below the mirror of FFFC-FFFF)
+FFFC MAPPER_CTRL ; mapper: bit 3 cartridge RAM in slot 2, bit 2 its bank
+FFFD MAPPER_SLOT0 ; mapper: the 16 KB bank at 0000 (the first 1 KB stays bank 0)
+FFFE MAPPER_SLOT1 ; mapper: the bank at 4000
+FFFF MAPPER_SLOT2 ; mapper: the bank at 8000

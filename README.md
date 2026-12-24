@@ -35,7 +35,7 @@ mvn exec:java               # start the Seiko UC-2000 emulator (needs UC2000.rom
 
 In NetBeans (or any other IDE with Maven support) simply open the folder
 containing `pom.xml` as a project; *Run Project* starts `org.jemu.JEmu`, a window to choose the
-emulator (Seiko UC-2000, Busicom 141-PF, MITS Altair 8800, Sinclair ZX81, ZX Spectrum 48K and 128K, KIM-1, Commodore 64, Vectrex, CP/M machine). It
+emulator (Seiko UC-2000, Busicom 141-PF, MITS Altair 8800, Sinclair ZX81, ZX Spectrum 48K and 128K, KIM-1, Commodore 64, Vectrex, Sega Master System, CP/M machine). It
 remembers the last choice. An argument starts an emulator directly, e.g.
 `java -cp target/classes org.jemu.JEmu uc2000` (`--list` shows all); in NetBeans put the id into
 *Project Properties → Run → Arguments*.
@@ -57,7 +57,8 @@ Packages:
 | `org.jemu.micro.i8080` | Intel 8080: `I8080`, `I8080Bus`, `I8080Cpm` (runs CP/M test programs), `tools.I8080Asm` (assembler), `tools.I8080Disasm` |
 | `org.jemu.micro.altair` | MITS Altair 8800: `Altair8800` (front panel, serial boards), `ui.AltairViewer`, `ui.AltairPanel` |
 | `org.jemu.micro.m6809` | Motorola 6809: `M6809` (complete, cycle by cycle on the bus), `M6809Bus`; `tools.M6809Asm` (assembler), `tools.M6809Disasm`, `tools.M6809View` (for the debugger) |
-| `org.jemu.micro.vectrex` | Vectrex: `Vectrex` (memory, analog vector hardware, controllers), `AY38912` (sound), `ui.VectrexViewer`, `ui.VectrexScreen` |
+| `org.jemu.micro.vectrex` | Vectrex: `Vectrex` (memory, analog vector hardware, controllers), `ui.VectrexViewer`, `ui.VectrexScreen` |
+| `org.jemu.micro.sms` | Sega Master System: `MasterSystem` (memory, mapper, ports, joypads), `SmsVdp` (video, mode 4), `Sn76489` (sound), `ui.SmsViewer` |
 | `org.jemu.micro.zx81` | Sinclair ZX81: `ZX81` (machine with ULA), `ZX81Tape` (cassette), `ui.ZX81Viewer` |
 | `org.jemu.micro.spectrum` | Sinclair ZX Spectrum 48K and 128K: `ZXSpectrum` (machine with ULA, contended memory, beeper; 128K paging and AY), `SpectrumTape` (tape blocks and their signal), `Tzx` (.tzx files), `SpectrumSnapshot` (.z80, .sna), `ui.SpectrumViewer`, `ui.SpectrumKeyboard` |
 | `org.jemu.micro.z80.cpm` | CP/M machine: `CpmRunner` (runs .COM console programs), `ui.CpmViewer` (window with terminal) |
@@ -380,6 +381,34 @@ same bytes. Command line:
 
     java -cp jemu.jar org.jemu.micro.m6809.tools.M6809Asm --vectrex star.asm star.bin -l star.lst
     java -cp jemu.jar org.jemu.micro.m6809.tools.M6809Disasm star.bin 0
+
+## Sega Master System
+
+`JEmu sms` starts the Sega Master System from 1986: a Z80 at 3.58 MHz
+(3.55 MHz on PAL consoles), 8 KB of RAM, the VDP with 16 KB of video RAM
+and the SN76489 sound chip. The VDP's mode 4 is drawn line by line: tiles
+of 8x8 pixels in 16 colours from two palettes of 64, horizontal and
+vertical scrolling (with the locks for the top two rows and the right
+eight columns), the left column blanked, line and frame interrupts, the V
+and H counters, and 64 sprites (8x8 or 8x16, zoomed, eight per line with
+the overflow and collision flags). The sound chip has three square-wave
+tones and the noise channel with the console's 16-bit shift register.
+
+Cartridges (.sms, .bin) use the Sega mapper with up to 32 KB of
+cartridge RAM; the Codemasters mapper is detected by its header. JEmu has
+no BIOS: the cartridge starts directly, as on the export consoles without
+a built-in game. *Machine* switches between NTSC (60 Hz) and PAL (50 Hz).
+
+Keys: joypad 1 = arrow keys, Z (or Y) = button 1, X = button 2;
+joypad 2 = W A S D, F and G; P or Enter is the console's pause button
+(the NMI), F12 reset, F5 holds the emulation. Z80 programs (.asm)
+start at `ORG 0`; the example JEMU MASTER SYSTEM (*File → Examples*) has a
+title that stays put above a scrolling background, a ball moved by the
+joypad, a beep on button 1 and a zoom on button 2 - its font is JEmu's
+own. *File → Save assembled program* writes a .sms with the `TMR SEGA`
+header and its checksum filled in, for other emulators or a flash
+cartridge. The debugger (Cmd/Ctrl+D) shows the VDP, the sound chip and
+the mapper; `Z80Asm --sms` knows the names `RAM` and `MAPPER_SLOT0..2`.
 
 ## Sinclair ZX81
 
