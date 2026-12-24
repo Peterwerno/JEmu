@@ -61,6 +61,7 @@ import org.jemu.micro.busicom.Busicom141PF;
 import org.jemu.micro.busicom.Busicom141PF.Key;
 import org.jemu.micro.busicom.Busicom141PF.PrintedLine;
 import org.jemu.micro.busicom.Busicom141PF.Rounding;
+import org.jemu.micro.busicom.PrinterSound;
 import org.jemu.micro.i4004.tools.I4004Asm;
 import org.jemu.micro.i4004.tools.I4004Symbols;
 
@@ -93,6 +94,12 @@ public class BusicomViewer {
     private static final Color KEY_OPERATION = new Color(56, 60, 70);
 
     private final Busicom141PF calc;
+    private final PrinterSound sound = new PrinterSound();
+    private final java.util.prefs.Preferences prefs = java.util.prefs.Preferences.userNodeForPackage(BusicomViewer.class);
+    private javax.sound.sampled.SourceDataLine audio;
+    private boolean soundOn = prefs.getBoolean("busicomSound", true);
+    private final short[] samples = new short[PrinterSound.SAMPLE_RATE / 2];
+    private final byte[] audioBytes = new byte[PrinterSound.SAMPLE_RATE];
     private final JFrame frame = new JFrame("JEmu - Busicom 141-PF");
     private final Panel panel = new Panel();
     private final JLabel status = new JLabel(" ");
@@ -134,6 +141,7 @@ public class BusicomViewer {
             @Override
             public void windowClosed(WindowEvent e) {
                 BusicomViewer.this.timer.stop();
+                closeAudio();
                 if (BusicomViewer.this.debugger != null) {
                     BusicomViewer.this.debugger.dispose();
                 }
@@ -152,9 +160,57 @@ public class BusicomViewer {
         this.frame.pack();
         this.frame.setLocationRelativeTo(null);
         this.frame.setVisible(true);
+        this.calc.setPrinterSound(this.sound);
+        openAudio();
         this.lastNanos = System.nanoTime();
         this.targetCycles = this.calc.getCycles();
         this.timer.start();
+    }
+
+    /** Java Sound, 16-bit mono; without a sound device the printer stays silent. */
+    private void openAudio() {
+        try {
+            javax.sound.sampled.AudioFormat format = new javax.sound.sampled.AudioFormat(PrinterSound.SAMPLE_RATE,
+                    16, 1, true, false);
+            javax.sound.sampled.SourceDataLine line = javax.sound.sampled.AudioSystem.getSourceDataLine(format);
+            line.open(format, PrinterSound.SAMPLE_RATE * 2 / 5);
+            line.start();
+            byte[] silence = new byte[PrinterSound.SAMPLE_RATE * 2 / 20];   // 50 ms ahead against the timer's jitter
+            line.write(silence, 0, silence.length);
+            this.audio = line;
+        }
+        catch (Exception | LinkageError ex) {
+            this.audio = null;
+        }
+        this.sound.render(this.calc.getCycles());
+        this.sound.readSamples(this.samples, this.samples.length);
+    }
+
+    private void closeAudio() {
+        javax.sound.sampled.SourceDataLine line = this.audio;
+        this.audio = null;
+        if (line != null) {
+            line.stop();
+            line.close();
+        }
+    }
+
+    /** The printer's sound up to now to the sound card, without blocking. */
+    private void playAudio() {
+        this.sound.render(this.calc.getCycles());
+        int n = this.sound.readSamples(this.samples, this.samples.length);
+        javax.sound.sampled.SourceDataLine line = this.audio;
+        if (line == null || !this.soundOn || n == 0) {
+            return;
+        }
+        for (int i = 0; i < n; i++) {
+            this.audioBytes[2 * i] = (byte)this.samples[i];
+            this.audioBytes[2 * i + 1] = (byte)(this.samples[i] >> 8);
+        }
+        int bytes = Math.min(2 * n, line.available() & ~1);
+        if (bytes > 0) {
+            line.write(this.audioBytes, 0, bytes);
+        }
     }
 
     private JMenuBar menu() {
@@ -176,6 +232,13 @@ public class BusicomViewer {
             this.panel.repaint();
         });
         paper.add(tear);
+        paper.addSeparator();
+        javax.swing.JCheckBoxMenuItem soundItem = new javax.swing.JCheckBoxMenuItem("Printer sound", this.soundOn);
+        soundItem.addActionListener(e -> {
+            this.soundOn = soundItem.isSelected();
+            this.prefs.putBoolean("busicomSound", this.soundOn);
+        });
+        paper.add(soundItem);
         JMenu program = new JMenu("Program");
         JMenuItem load = new JMenuItem("Load program (.asm or .bin)...");
         load.setAccelerator(javax.swing.KeyStroke.getKeyStroke(KeyEvent.VK_O,
@@ -249,6 +312,7 @@ public class BusicomViewer {
                     + elapsed * Busicom141PF.CYCLES_PER_SECOND;
             this.calc.runCycles((long)this.targetCycles - this.calc.getCycles());
         }
+        playAudio();
         this.status.setText(this.calc.isPaused()
                 ? String.format("PAUSED at 0x%03X (Debug menu / debugger window: F5 continues)", this.calc.getCpu().getPC())
                 : KEY_HELP);

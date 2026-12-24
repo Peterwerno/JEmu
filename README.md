@@ -478,6 +478,11 @@ the TEST pin, red ink for negative numbers) and the three lamps. Start it with
 `JEmu busicom`. Keys: digits, `. + - * / =`/Enter, Backspace = CE, Esc = C,
 D = diamond (subtotal), S = sign, X = EX, Q = square root, M/N = M+/M-,
 R = RM, K = CM, F = paper feed; or click the keys and switches.
+The printer can be heard (*Paper → Printer sound*): the hammers strike row by
+row, louder the more of them fire, the paper advances with its ratchet, and
+the drum mechanism whirrs while it prints - a sound model made of damped
+resonances and noise (`PrinterSound`), driven by what the emulated printer
+does, not a recording.
 *Debug → Debugger* (Ctrl/Cmd+D) opens a debugger like the UC-2000 one: disassembly
 with names and notes (`busicom-141pf.sym`, tables and pseudo code shown as data),
 breakpoints, run/pause (F5), step (F7), step over (F8), step out (Shift+F8),

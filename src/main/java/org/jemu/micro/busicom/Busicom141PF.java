@@ -180,6 +180,7 @@ public class Busicom141PF {
     private boolean[] lineRed = new boolean[18];
     private final List<PrintedLine> paper = new ArrayList<>();
     private Consumer<PrintedLine> printListener = line -> { };
+    private PrinterSound sound;
 
     // debugging
     private final SortedSet<Integer> breakpoints = new TreeSet<>();
@@ -438,6 +439,11 @@ public class Busicom141PF {
         this.printListener = listener == null ? line -> { } : listener;
     }
 
+    /** The printer's sound gets the hammer strikes and paper feeds (null: none). */
+    public void setPrinterSound(PrinterSound s) {
+        this.sound = s;
+    }
+
     public boolean isMemoryLamp() { return (this.lamps & 1) != 0; }
     public boolean isOverflowLamp() { return (this.lamps & 2) != 0; }
     public boolean isMinusLamp() { return (this.lamps & 4) != 0; }
@@ -445,14 +451,19 @@ public class Busicom141PF {
     private void fireHammers() {
         int row = drumRow();
         boolean red = this.ribbonRed;
+        int strikes = 0;
         for (int bit = 0; bit < 18; bit++) {
             if ((this.hammerShifter & (1 << bit)) == 0 || bit == 2) {
                 continue;
             }
+            strikes++;
             int column = bit == 0 ? 16 : bit == 1 ? 17 : bit - 3;     // index 0..17 = column 1..18
             String ch = bit == 0 ? COLUMN17[row] : bit == 1 ? COLUMN18[row] : DIGIT_ROWS[row];
             this.lineCells[column] = ch;
             this.lineRed[column] = red;
+        }
+        if (this.sound != null) {
+            this.sound.hammers(this.cpu.getCycles(), strikes);
         }
     }
 
@@ -462,6 +473,9 @@ public class Busicom141PF {
         this.lineCells = new String[18];
         this.lineRed = new boolean[18];
         this.ribbonRed = false;
+        if (this.sound != null) {
+            this.sound.feed(this.cpu.getCycles());
+        }
         this.printListener.accept(line);
     }
 
