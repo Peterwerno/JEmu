@@ -27,7 +27,6 @@ import java.util.Map;
  * What an assembler produced: 64 KB image with the bytes written, labels,
  * errors and warnings with their lines, and the listing.
  */
-/** The assembled program. */
 public final class AsmResult {
 
     /** An error or warning with its line. */

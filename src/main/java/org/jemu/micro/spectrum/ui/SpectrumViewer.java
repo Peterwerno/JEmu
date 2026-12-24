@@ -713,12 +713,12 @@ public class SpectrumViewer {
         }
     }
 
-    /** Presses the next chord of the script: held for 4 frames, then 4 frames released. */
     /** In the script: run {@link #afterBoot} here (put machine code into memory). */
     private static final Key[] POKE = new Key[0];
     private Runnable afterBoot;
     private File lastSource;
 
+    /** Presses the next chord of the script: held for 4 frames, then 4 frames released. */
     private void runScript() {
         if (script.isEmpty()) {
             return;
