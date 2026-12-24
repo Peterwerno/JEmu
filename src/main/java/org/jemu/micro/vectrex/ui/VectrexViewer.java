@@ -63,7 +63,7 @@ import org.jemu.micro.debug.SymbolTable;
 import org.jemu.micro.debug.ui.CpuDebuggerWindow;
 import org.jemu.micro.m6809.tools.M6809Asm;
 import org.jemu.micro.m6809.tools.M6809View;
-import org.jemu.micro.vectrex.AY38912;
+import org.jemu.micro.ay.AY38912;
 import org.jemu.micro.vectrex.Vectrex;
 
 /**

@@ -18,6 +18,7 @@
  */
 package org.jemu.micro.vectrex;
 
+import org.jemu.micro.ay.AY38912;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;

@@ -73,6 +73,7 @@ import org.jemu.micro.debug.SymbolTable;
 import org.jemu.micro.debug.ui.CpuDebuggerWindow;
 import org.jemu.micro.spectrum.SpectrumSnapshot;
 import org.jemu.micro.spectrum.SpectrumTape;
+import org.jemu.micro.spectrum.Tzx;
 import org.jemu.micro.spectrum.ZXSpectrum;
 import org.jemu.micro.spectrum.ZXSpectrum.Key;
 import org.jemu.micro.z80.tools.Z80Asm;
@@ -95,14 +96,12 @@ public class SpectrumViewer {
     private static final String PREF_FAST_LOAD = "spectrumFastLoad";
     private static final String PREF_KEMPSTON = "spectrumKempston";
     private static final String PREF_KEYBOARD = "spectrumKeyboard";
-
-    /** One frame: 69,888 T-states at 3.5 MHz (50.08 frames per second). */
-    private static final long FRAME_NANOS = 1_000_000_000L * ZXSpectrum.T_PER_FRAME / ZXSpectrum.CLOCK;
+    private static final String PREF_MODEL = "spectrumModel";
     /** Frames after the last block of a SAVE before JEmu asks where to store the tape. */
     private static final int SAVE_QUIET_FRAMES = 150;
 
     private final Preferences prefs = Preferences.userNodeForPackage(SpectrumViewer.class);
-    private final JFrame frame = new JFrame("JEmu - Sinclair ZX Spectrum 48K");
+    private final JFrame frame = new JFrame();
     private final JLabel status = new JLabel(" ");
     private final BufferedImage image = new BufferedImage(ZXSpectrum.SCREEN_WIDTH, ZXSpectrum.SCREEN_HEIGHT,
             BufferedImage.TYPE_INT_RGB);
@@ -122,7 +121,7 @@ public class SpectrumViewer {
     private final byte[] audioBytes = new byte[8192];
 
     private final byte[] rom;
-    private final ZXSpectrum zx;
+    private volatile ZXSpectrum zx;
     /** Keys typed by JEmu itself (LOAD ""), one chord per entry; an empty chord waits. */
     private final Deque<Key[]> script = new ArrayDeque<>();
     private int scriptFrames;
@@ -139,7 +138,12 @@ public class SpectrumViewer {
 
     public SpectrumViewer(byte[] rom) {
         this.rom = rom;
-        zx = new ZXSpectrum(rom);
+        ZXSpectrum.Model model = ZXSpectrum.Model.SPECTRUM_48K;
+        if ("SPECTRUM_128K".equals(prefs.get(PREF_MODEL, "")) && ZXSpectrum.rom128() != null) {
+            model = ZXSpectrum.Model.SPECTRUM_128K;
+        }
+        zx = newMachine(model);
+        updateTitle();
         fullSpeed = prefs.getBoolean(PREF_FULL, false);
         soundOn = prefs.getBoolean(PREF_SOUND, true);
         kempston = prefs.getBoolean(PREF_KEMPSTON, true);
@@ -180,6 +184,70 @@ public class SpectrumViewer {
         frame.setVisible(true);
     }
 
+    private ZXSpectrum newMachine(ZXSpectrum.Model model) {
+        return model == ZXSpectrum.Model.SPECTRUM_48K ? new ZXSpectrum(rom) : ZXSpectrum.create(model);
+    }
+
+    private void updateTitle() {
+        frame.setTitle("JEmu - Sinclair ZX Spectrum " + (zx.is128k() ? "128K" : "48K"));
+    }
+
+    /**
+     * Switches to the other model: a new machine (switched on), the tape and
+     * the settings move over.
+     */
+    private void setModel(ZXSpectrum.Model model) {
+        ZXSpectrum old = zx;
+        if (old.getModel() == model) {
+            return;
+        }
+        ZXSpectrum m = newMachine(model);
+        synchronized (old) {
+            script.clear();
+            m.setFastLoad(old.isFastLoad());
+            m.setKempstonEnabled(kempston);
+            m.getTape().insertBlocks(old.getTape().getBlocks());
+        }
+        zx = m;
+        prefs.put(PREF_MODEL, model.name());
+        updateTitle();
+        frame.setJMenuBar(createMenu());
+        frame.validate();
+        if (debuggerWindow != null) {
+            boolean visible = debuggerWindow.isVisible();
+            debuggerWindow.dispose();
+            debuggerWindow = null;
+            if (visible) {
+                SwingUtilities.invokeLater(this::showDebugger);
+            }
+        }
+        shownFrame = -1;
+    }
+
+    /**
+     * The start of a script after a reset: wait for the ROM's start-up; on
+     * the 128K choose "Tape Loader" (the first entry of the menu) or "48
+     * BASIC" (the fourth).
+     */
+    private void bootScript(boolean tapeLoader) {
+        for (int i = 0; i < 12; i++) {
+            script.add(new Key[0]);                  // the ROM tests the RAM first
+        }
+        if (zx.is128k()) {
+            if (!tapeLoader) {
+                for (int i = 0; i < 3; i++) {
+                    script.add(new Key[] {Key.CAPS_SHIFT, Key.K6});      // cursor down
+                }
+            }
+            script.add(new Key[] {Key.ENTER});
+            if (!tapeLoader) {
+                for (int i = 0; i < 20; i++) {
+                    script.add(new Key[0]);          // 48 BASIC tests the RAM again
+                }
+            }
+        }
+    }
+
     // ------------------------------------------------------------------
     // menus
     // ------------------------------------------------------------------
@@ -189,7 +257,7 @@ public class SpectrumViewer {
         JMenuBar bar = new JMenuBar();
 
         JMenu file = new JMenu("File");
-        JMenuItem open = new JMenuItem("Open tape or snapshot (.tap, .z80, .sna)...");
+        JMenuItem open = new JMenuItem("Open tape or snapshot (.tap, .tzx, .z80, .sna)...");
         open.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_O, menuKey));
         open.addActionListener(e -> chooseFile(true));
         file.add(open);
@@ -234,6 +302,17 @@ public class SpectrumViewer {
         bar.add(file);
 
         JMenu machine = new JMenu("Machine");
+        ButtonGroup models = new ButtonGroup();
+        JRadioButtonMenuItem m48 = new JRadioButtonMenuItem("ZX Spectrum 48K", !zx.is128k());
+        m48.addActionListener(e -> setModel(ZXSpectrum.Model.SPECTRUM_48K));
+        JRadioButtonMenuItem m128 = new JRadioButtonMenuItem("ZX Spectrum 128K (AY sound, 128 KB)", zx.is128k());
+        m128.setEnabled(ZXSpectrum.rom128() != null);
+        m128.addActionListener(e -> setModel(ZXSpectrum.Model.SPECTRUM_128K));
+        models.add(m48);
+        models.add(m128);
+        machine.add(m48);
+        machine.add(m128);
+        machine.addSeparator();
         JMenuItem reset = new JMenuItem("Reset (power off and on)");
         reset.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_F12, 0));
         reset.addActionListener(e -> reset());
@@ -341,8 +420,11 @@ public class SpectrumViewer {
                 + "SYMBOL SHIFT + key gives the red symbol, e.g. SYMBOL SHIFT + P = \".\n"
                 + "CAPS SHIFT + SYMBOL SHIFT switches to extended mode (cursor E) for\n"
                 + "the green words above and the red words below the keys.\n\n"
-                + "To load a game: File > Open and choose a .tap file - JEmu types\n"
-                + "LOAD \"\" for you. Snapshots (.z80, .sna) start at once.\n\n"
+                + "To load a game: File > Open and choose a .tap or .tzx file - JEmu\n"
+                + "types LOAD \"\" for you (on the 128K it chooses Tape Loader).\n"
+                + "Snapshots (.z80, .sna) start at once, on the model they come from.\n"
+                + "Loaders with their own tape routines (turbo, .tzx) start the tape\n"
+                + "themselves; F8 plays and stops it by hand.\n\n"
                 + "PC keys:\n"
                 + "  Letters, digits, Enter, Space as on the Spectrum\n"
                 + "  Shift = CAPS SHIFT, Ctrl = SYMBOL SHIFT, Tab = extended mode\n"
@@ -357,7 +439,7 @@ public class SpectrumViewer {
         help.add(keys);
         JMenuItem about = new JMenuItem("About the ROM");
         about.addActionListener(e -> JOptionPane.showMessageDialog(frame,
-                "The Sinclair ZX Spectrum 48K ROM is \u00a9 Amstrad.\n"
+                "The Sinclair ZX Spectrum 48K and 128K ROMs are \u00a9 Amstrad.\n"
                 + "Amstrad have kindly given their permission for the redistribution\n"
                 + "of their copyrighted material but retain that copyright.",
                 "ZX Spectrum ROM", JOptionPane.INFORMATION_MESSAGE));
@@ -402,8 +484,9 @@ public class SpectrumViewer {
     private void chooseFile(boolean start) {
         JFileChooser chooser = new JFileChooser(prefs.get(PREF_DIR, System.getProperty("user.home")));
         chooser.setFileFilter(start
-                ? new FileNameExtensionFilter("Spectrum tapes and snapshots (*.tap, *.z80, *.sna)", "tap", "z80", "sna")
-                : new FileNameExtensionFilter("Spectrum tapes (*.tap)", "tap"));
+                ? new FileNameExtensionFilter("Spectrum tapes and snapshots (*.tap, *.tzx, *.z80, *.sna)",
+                        "tap", "tzx", "z80", "sna")
+                : new FileNameExtensionFilter("Spectrum tapes (*.tap, *.tzx)", "tap", "tzx"));
         if (chooser.showOpenDialog(frame) != JFileChooser.APPROVE_OPTION) {
             return;
         }
@@ -425,34 +508,58 @@ public class SpectrumViewer {
         byte[] data = Files.readAllBytes(f.toPath());
         String name = f.getName().toLowerCase(Locale.ROOT);
         if (name.endsWith(".z80") || name.endsWith(".sna")) {
-            synchronized (zx) {
+            boolean big = SpectrumSnapshot.needs128k(data, name);
+            if (big && ZXSpectrum.rom128() == null) {
+                throw new IOException("this snapshot is from a 128K Spectrum, and the 128K ROMs are missing");
+            }
+            setModel(big ? ZXSpectrum.Model.SPECTRUM_128K : ZXSpectrum.Model.SPECTRUM_48K);
+            ZXSpectrum m = zx;
+            synchronized (m) {
                 script.clear();
-                SpectrumSnapshot.load(zx, data, name);
+                SpectrumSnapshot.load(m, data, name);
             }
             shownFrame = -1;
             return;
         }
-        List<byte[]> blocks = SpectrumTape.parseTap(data);
+        List<SpectrumTape.Block> blocks;
+        String warning = null;
+        if (Tzx.isTzx(data)) {
+            Tzx tzx = Tzx.parse(data);
+            blocks = tzx.getBlocks();
+            if (!tzx.getSkipped().isEmpty()) {
+                warning = "JEmu does not follow these parts of the tape and plays straight on:\n"
+                        + String.join(", ", new java.util.LinkedHashSet<>(tzx.getSkipped()));
+            }
+        } else {
+            blocks = new java.util.ArrayList<>();
+            for (byte[] b : SpectrumTape.parseTap(data)) {
+                blocks.add(SpectrumTape.Block.standard(b, 1000));
+            }
+        }
         if (blocks.isEmpty()) {
             throw new IOException("no blocks on this tape");
         }
-        synchronized (zx) {
-            zx.getTape().insert(blocks);
+        ZXSpectrum m = zx;
+        synchronized (m) {
+            m.getTape().insertBlocks(blocks);
             tapeName = f.getName();
             if (start) {
                 script.clear();
-                zx.reset();
-                for (int i = 0; i < 12; i++) {
-                    script.add(new Key[0]);                  // the ROM tests the RAM first
+                m.reset();
+                bootScript(true);
+                if (!m.is128k()) {
+                    script.add(new Key[] {Key.J});                                  // LOAD
+                    script.add(new Key[] {Key.SYMBOL_SHIFT, Key.P});                // "
+                    script.add(new Key[] {Key.SYMBOL_SHIFT, Key.P});                // "
+                    script.add(new Key[] {Key.ENTER});
                 }
-                script.add(new Key[] {Key.J});                                  // LOAD
-                script.add(new Key[] {Key.SYMBOL_SHIFT, Key.P});                // "
-                script.add(new Key[] {Key.SYMBOL_SHIFT, Key.P});                // "
-                script.add(new Key[] {Key.ENTER});
                 scriptFrames = 0;
             }
         }
         shownFrame = -1;
+        if (warning != null) {
+            JOptionPane.showMessageDialog(frame, warning, f.getName(), JOptionPane.WARNING_MESSAGE);
+        }
     }
 
     private void saveSnapshot() {
@@ -568,18 +675,20 @@ public class SpectrumViewer {
         openAudio();
         long next = System.nanoTime();
         while (!closed) {
-            if (paused || zx.getDebugger().isPaused()) {
+            ZXSpectrum m = zx;
+            if (paused || m.getDebugger().isPaused()) {
                 sleep(20);
                 next = System.nanoTime();
                 continue;
             }
             boolean turbo;
-            synchronized (zx) {
-                turbo = fullSpeed || !script.isEmpty() || (zx.getTape().isPlaying() && !zx.isFastLoad());
+            synchronized (m) {
+                // the tape plays only where fast load can't help (turbo loaders): then at full speed too
+                turbo = fullSpeed || !script.isEmpty() || m.getTape().isPlaying();
                 int count = turbo ? 5 : 1;
                 for (int i = 0; i < count; i++) {
                     runScript();
-                    zx.runFrame();
+                    m.runFrame();
                 }
                 checkSaved();
             }
@@ -588,7 +697,7 @@ public class SpectrumViewer {
                 next = System.nanoTime();
                 Thread.yield();
             } else {
-                next += FRAME_NANOS;
+                next += 1_000_000_000L * m.getTPerFrame() / m.getClock();
                 long wait = next - System.nanoTime();
                 if (wait > 0) {
                     sleep(wait / 1_000_000L);
@@ -675,9 +784,9 @@ public class SpectrumViewer {
         if (keyboard.isVisible()) {
             keyboard.refresh();
         }
-        StringBuilder sb = new StringBuilder("48K");
+        StringBuilder sb = new StringBuilder(zx.is128k() ? "128K" : "48K");
         SpectrumTape t = zx.getTape();
-        List<byte[]> blocks = t.getBlocks();
+        List<SpectrumTape.Block> blocks = t.getBlocks();
         if (!blocks.isEmpty()) {
             sb.append(" - tape ").append(tapeName.isEmpty() ? "" : tapeName + " ");
             int pos = Math.min(t.getPosition(), blocks.size());
@@ -787,9 +896,7 @@ public class SpectrumViewer {
             script.clear();
             zx.getTape().stop();
             zx.reset();
-            for (int i = 0; i < 12; i++) {
-                script.add(new Key[0]);                  // the ROM tests the RAM first
-            }
+            bootScript(false);                          // the 128K goes into 48 BASIC
             script.add(POKE);
             afterBoot = () -> {
                 for (int a = 0; a < 0x10000; a++) {

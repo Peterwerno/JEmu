@@ -16,7 +16,7 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston,
  * MA 02110-1301  USA
  */
-package org.jemu.micro.vectrex;
+package org.jemu.micro.ay;
 
 /**
  * The General Instrument AY-3-8912 sound chip: three square-wave tone

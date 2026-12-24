@@ -18,6 +18,7 @@
  */
 package org.jemu.micro.vectrex;
 
+import org.jemu.micro.ay.AY38912;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.Arrays;

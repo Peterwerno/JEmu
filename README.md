@@ -35,7 +35,7 @@ mvn exec:java               # start the Seiko UC-2000 emulator (needs UC2000.rom
 
 In NetBeans (or any other IDE with Maven support) simply open the folder
 containing `pom.xml` as a project; *Run Project* starts `org.jemu.JEmu`, a window to choose the
-emulator (Seiko UC-2000, Busicom 141-PF, MITS Altair 8800, Sinclair ZX81, ZX Spectrum 48K, KIM-1, Commodore 64, Vectrex, CP/M machine). It
+emulator (Seiko UC-2000, Busicom 141-PF, MITS Altair 8800, Sinclair ZX81, ZX Spectrum 48K and 128K, KIM-1, Commodore 64, Vectrex, CP/M machine). It
 remembers the last choice. An argument starts an emulator directly, e.g.
 `java -cp target/classes org.jemu.JEmu uc2000` (`--list` shows all); in NetBeans put the id into
 *Project Properties → Run → Arguments*.
@@ -51,6 +51,7 @@ Packages:
 | `org.jemu.micro.debug` | `CpuDebugger` (breakpoints, stepping), `SymbolTable`, `CpuView`, `ui.CpuDebuggerWindow` - the debugger for the 8080, Z80 and 6809 machines |
 | `org.jemu.micro.mos6502` | `M6502Debugger`, `M6502Symbols`, `ui.M6502DebuggerWindow`; MOS 6502 and 6510 (complete, cycle exact, passes Klaus Dormann's and Tom Harte's tests), disassembler; `tools.M6502Asm` assembler |
 | `org.jemu.micro.kim1` | MOS KIM-1: `KIM1`, `MOS6530` (RRIOT), `KIM1Program` (paper tape, Intel HEX), `ui.KIM1Viewer` |
+| `org.jemu.micro.ay` | General Instrument AY-3-8912 sound chip (`AY38912`), used by the Spectrum 128K and the Vectrex |
 | `org.jemu.micro.c64` | Commodore 64: `C64` (memory map, bus, keyboard), `VIC6569` (VIC-II, PAL), `MOS6526` (CIA), `SID6581` (sound), `D64` (disk images), `T64` (tape archives), `Cartridge` (.crt modules), `ui.C64Viewer` |
 | `org.jemu.micro.c1541` | Commodore 1541 floppy drive: `Drive1541` (6502, VIAs, mechanics, serial bus), `GcrDisk` (GCR tracks from and back to .d64) |
 | `org.jemu.micro.via` | MOS 6522 VIA (`VIA6522`), used by the 1541 and the Vectrex |
@@ -59,7 +60,7 @@ Packages:
 | `org.jemu.micro.m6809` | Motorola 6809: `M6809` (complete, cycle by cycle on the bus), `M6809Bus`; `tools.M6809Asm` (assembler), `tools.M6809Disasm`, `tools.M6809View` (for the debugger) |
 | `org.jemu.micro.vectrex` | Vectrex: `Vectrex` (memory, analog vector hardware, controllers), `AY38912` (sound), `ui.VectrexViewer`, `ui.VectrexScreen` |
 | `org.jemu.micro.zx81` | Sinclair ZX81: `ZX81` (machine with ULA), `ZX81Tape` (cassette), `ui.ZX81Viewer` |
-| `org.jemu.micro.spectrum` | Sinclair ZX Spectrum 48K: `ZXSpectrum` (machine with ULA, contended memory, beeper), `SpectrumTape` (.tap, tape signal), `SpectrumSnapshot` (.z80, .sna), `ui.SpectrumViewer`, `ui.SpectrumKeyboard` |
+| `org.jemu.micro.spectrum` | Sinclair ZX Spectrum 48K and 128K: `ZXSpectrum` (machine with ULA, contended memory, beeper; 128K paging and AY), `SpectrumTape` (tape blocks and their signal), `Tzx` (.tzx files), `SpectrumSnapshot` (.z80, .sna), `ui.SpectrumViewer`, `ui.SpectrumKeyboard` |
 | `org.jemu.micro.z80.cpm` | CP/M machine: `CpmRunner` (runs .COM console programs), `ui.CpmViewer` (window with terminal) |
 | `org.jemu.micro.i4004` | Intel 4004 with the MCS-4 chips around it (ROMs 4001, RAMs 4002), debugger |
 | `org.jemu.micro.i4004.tools` | 4004 assembler `I4004Asm`, disassembler `I4004Disasm`, symbol files |
@@ -408,21 +409,37 @@ Copy it to `src/main/resources` as `zx81.rom` or as `zx81.edition1.rom`,
 menu), or choose the file when the window asks for it. Without a ROM the
 ZX81 tests are skipped.
 
-## Sinclair ZX Spectrum 48K
+## Sinclair ZX Spectrum 48K and 128K
 
-`JEmu spectrum` starts a ZX Spectrum 48K (Z80 at 3.5 MHz). The ULA is
+`JEmu spectrum` starts a ZX Spectrum - the 48K or, after *Machine → ZX
+Spectrum 128K*, the 128K (remembered). The ULA of the 48K is
 emulated T-state by T-state: 224 T-states per line, 312 lines, 69,888 per
 frame, the interrupt at the start of each frame, contended memory (the CPU
 waits while the ULA reads the screen at 0x4000-0x7FFF), the floating bus, a
 border that changes in the middle of a line (raster effects and the loading
 stripes are visible) and the beeper (port FE bit 4) filtered down to 44.1 kHz.
 
-*File → Open* takes a tape (.tap) or a snapshot (.z80 versions 1-3 or .sna,
-48K only). For a tape JEmu resets the machine, types `LOAD ""` and the game
-loads: with *Tape → Fast load* (default) the ROM's LD-BYTES routine is
-skipped and each block is copied into memory at once; without it the tape
-is played as a real signal (pilot tone, sync, bits with the ROM's timings,
-stripes and noise included - JEmu runs at full speed while it plays).
+The **128K** runs at 3.5469 MHz with 228 T-states per line and 311 lines
+(70,908 per frame). It has two ROMs (the 128 editor with its menu, and 48
+BASIC) and 128 KB RAM in eight banks of 16 KB: port 7FFD chooses the bank at
+C000, the ROM, the screen (bank 5 or 7) and can lock the paging until the
+next reset; the odd banks are contended like the screen memory. The
+AY-3-8912 sound chip (ports FFFD and BFFD, 1.77 MHz) plays through the same
+sound output as the beeper.
+
+*File → Open* takes a tape (.tap or .tzx) or a snapshot (.z80 versions 1-3
+or .sna; a 128K snapshot switches to the 128K and back). For a tape JEmu
+resets the machine and types `LOAD ""` (on the 128K: chooses *Tape Loader*
+in the menu), and the game loads: with *Tape → Fast load* (default) the
+ROM's LD-BYTES routine is skipped and each standard block is copied into
+memory at once; without it, and for everything a .tzx file describes
+differently (turbo blocks, pure tones, pulse sequences, pure data, direct
+recordings, generalized data, pauses, loops, "stop the tape"), the tape is
+played as a real signal - stripes and noise included, JEmu running at full
+speed while it plays. Loaders with their own tape routine start the tape
+themselves: when a program keeps reading the EAR input while the tape
+stands still, JEmu presses PLAY (F8 plays and stops it by hand). Machine
+code (*File → Load and run machine code*) runs on the 128K in its 48 BASIC.
 `SAVE` writes blocks that JEmu offers to store as a .tap file; *File → Save
 snapshot* stores the machine as .z80 or .sna.
 
@@ -435,8 +452,8 @@ in the *Machine* menu, CAPS SHIFT + 5..8. *View → Spectrum keyboard*
 its keys can be clicked. *Machine*: reset (F12), pause (F5), real speed or
 full speed, sound.
 
-The ROM is included (`src/main/resources/zxspectrum/spectrum48.bin`):
-Amstrad have kindly given their permission for the redistribution of their
+The ROMs are included (`src/main/resources/zxspectrum/spectrum48.bin`,
+`spectrum128-0.bin` and `spectrum128-1.bin`): Amstrad have kindly given their permission for the redistribution of their
 copyrighted material but retain that copyright. It is not covered by the
 LGPL; see `zxspectrum/README.txt`.
 
