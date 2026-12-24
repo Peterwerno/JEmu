@@ -45,7 +45,6 @@ Packages:
 | Package | Content |
 |---|---|
 | `org.jemu.micro` | base interfaces and classes: `CPU`, `Debugger`, `Memory`, `IO`, exceptions |
-| `org.jemu.micro.debug` | generic debugger GUI for every `Debugger` |
 | `org.jemu.micro.z80` | Zilog Z80 (complete, passes ZEXALL); `tools.Z80Asm` (assembler), `tools.Z80Disasm`, `tools.Z80View` (for the debugger) |
 | `org.jemu.micro.asm` | The assembler engine shared by the 8080, Z80 and 6809 assemblers (`Assembler`, `AsmResult`) |
 | `org.jemu.micro.debug` | `CpuDebugger` (breakpoints, stepping), `SymbolTable`, `CpuView`, `ui.CpuDebuggerWindow` - the debugger for the 8080, Z80 and 6809 machines |

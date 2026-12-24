@@ -23,15 +23,12 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 
-import javax.swing.SwingUtilities;
-
 import org.jemu.micro.Debugger;
 import org.jemu.micro.IllegalRegisterException;
 import org.jemu.micro.IllegalRegisterValueException;
 import org.jemu.micro.MemoryException;
 import org.jemu.micro.OpCodeException;
 import org.jemu.micro.SyntaxErrorException;
-import org.jemu.micro.debug.DebuggerGUI;
 
 /**
  * Debugger for the Intel 4004: disassembler, one-line assembler and
@@ -83,12 +80,6 @@ public class Intel4004Debugger extends Intel4004 implements Debugger {
             this.registerNames.add("P" + i);
         }
         Collections.addAll(this.registerNames, "Stack0", "Stack1", "Stack2", "SRC", "DCL", "TEST");
-    }
-
-    /** Opens the generic debugger window with a 4004 and an empty ROM. */
-    public static void main(String[] args) {
-        Intel4004Debugger cpu = new Intel4004Debugger();
-        SwingUtilities.invokeLater(() -> new DebuggerGUI(cpu));
     }
 
     // ------------------------------------------------------------------
