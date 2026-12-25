@@ -1,6 +1,6 @@
 # JEmu
 
-Website: https://jemu.org (UC-2000 games with screenshots and downloads)
+Website: https://jemu.org (a page per machine, downloads) – developer notes: [wiki](https://github.com/Peterwerno/JEmu/wiki)
 
 This project is a Java-based emulator for various retro computer systems from Z80 and 6502 processor-based models such as the Sinclair or Commodore computers to some very special items such as 1980s digital watches, etc.
 
@@ -30,7 +30,7 @@ The project is built with Maven and targets Java 26.
 
 ```
 mvn package                 # compile and build target/jemu-1.0.0-SNAPSHOT.jar
-mvn exec:java               # start the Seiko UC-2000 emulator (needs UC2000.rom)
+mvn exec:java               # start the window to choose a machine (org.jemu.JEmu)
 ```
 
 In NetBeans (or any other IDE with Maven support) simply open the folder
