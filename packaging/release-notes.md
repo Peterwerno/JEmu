@@ -8,7 +8,8 @@ Emulators for retro hardware, ready to run - no Java installation needed:
 | **jemu.jar** | any system with Java 26 (also Intel Macs): `java -jar jemu.jar` |
 
 **Included:** Seiko UC-2000 with 19 games, Busicom 141-PF (with its program), MITS Altair 8800, Sinclair ZX81,
-Sinclair ZX Spectrum 48K and 128K, MOS KIM-1, Commodore 64, Vectrex, a CP/M machine - with debuggers and assemblers for
+Sinclair ZX Spectrum 48K and 128K, MOS KIM-1, Commodore 64, Vectrex, Sega Master System, Nintendo Entertainment System,
+a CP/M machine - with debuggers and assemblers for
 the Z80, the 8080, the 6809, the 6502, the Intel 4004 and the UC-2000. More at https://jemu.org
 
 **ROMs:** the ZX Spectrum ROMs are included (Amstrad have kindly given their permission for the

@@ -74,6 +74,7 @@ public class MOS6502 implements CPU {
     /** The I flag as seen by the interrupt poll at the end of the last instruction. */
     private boolean pollI = true;
     private boolean decimalEnabled = true;
+    private int lxaMagic = MAGIC;
     /** Address of the last executed instruction (-1: an interrupt was taken). */
     private int lastInstruction = -1;
 
@@ -101,6 +102,14 @@ public class MOS6502 implements CPU {
      */
     public void setDecimalEnabled(boolean enabled) {
         this.decimalEnabled = enabled;
+    }
+
+    /**
+     * The constant LXA (opcode AB) ORs into A, which differs between chips:
+     * EE on most 6502/6510, FF on the NES's 2A03.
+     */
+    public void setLxaMagic(int magic) {
+        this.lxaMagic = magic & 0xFF;
     }
 
     /**
@@ -453,7 +462,7 @@ public class MOS6502 implements CPU {
             case ALR: a &= fetch(); setC((a & 1) != 0); a >>= 1; setNZ(a); break;
             case ARR: arr(fetch()); break;
             case ANE: a = (a | MAGIC) & x & fetch(); setNZ(a); break;
-            case LXA: a = (a | MAGIC) & fetch(); x = a; setNZ(a); break;
+            case LXA: a = (a | lxaMagic) & fetch(); x = a; setNZ(a); break;
             case SBX: {
                 int t = (a & x) - fetch();
                 setC(t >= 0);

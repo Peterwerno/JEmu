@@ -49,7 +49,7 @@ import javax.swing.SwingUtilities;
 /**
  * Start of JEmu: a window to choose the emulator, or directly with an
  * argument ({@code java org.jemu.JEmu uc2000}, {@code busicom},
- * {@code altair}, {@code zx81}, {@code spectrum}, {@code kim1}, {@code c64}, {@code vectrex}, {@code sms}, {@code cpm}); further arguments go to the emulator.
+ * {@code altair}, {@code zx81}, {@code spectrum}, {@code kim1}, {@code c64}, {@code vectrex}, {@code sms}, {@code nes}, {@code cpm}); further arguments go to the emulator.
  * {@code --list} prints the emulators.
  * <p>
  * A new emulator is one more line in {@link #EMULATORS}; entries whose
@@ -104,6 +104,9 @@ public final class JEmu {
         new Emulator("sms", "Sega Master System",
                 "Game console (1986) - Z80, VDP with scrolling and sprites, SN76489 sound, .sms cartridges",
                 "org.jemu.micro.sms.ui.SmsViewer"),
+        new Emulator("nes", "Nintendo Entertainment System",
+                "Game console (1983/1985) - 2A03, PPU dot by dot, APU, .nes cartridges with the common mappers",
+                "org.jemu.micro.nes.ui.NesViewer"),
         new Emulator("cpm", "CP/M machine",
                 "Z80 with 64 KB RAM and a terminal - runs CP/M console programs such as ZEXALL",
                 "org.jemu.micro.z80.cpm.ui.CpmViewer"));

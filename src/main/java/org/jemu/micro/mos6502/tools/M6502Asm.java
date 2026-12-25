@@ -1255,13 +1255,15 @@ public final class M6502Asm {
     /**
      * {@code M6502Asm source.asm [output] [-l listing]}: the output's extension
      * decides the format: .prg (C64, with load address), .ptp (KIM-1 paper
-     * tape) or .bin (bytes only). Without output: source name with .prg.
+     * tape), .bin (bytes only) or .nes (NROM cartridge). Without output: source name with .prg.
      */
     public static void main(String[] args) throws IOException {
         if (args.length == 0) {
-            System.err.println("usage: M6502Asm source.asm [out.prg|out.ptp|out.bin] [-l listing.txt]"
-                    + " [--c64|--kim1]");
-            System.err.println("  --c64 / --kim1: the KERNAL / monitor names (CHROUT, SCAND ...) are known");
+            System.err.println("usage: M6502Asm source.asm [out.prg|out.ptp|out.bin|out.nes] [-l listing.txt]"
+                    + " [--c64|--kim1|--nes]");
+            System.err.println("  --c64 / --kim1 / --nes: the KERNAL, monitor or PPU/APU names (CHROUT, SCAND, PPUCTRL ...)"
+                    + " are known");
+            System.err.println("  .nes: an NROM cartridge with CHR RAM (program at $8000 or $C000, vectors at $FFFA)");
             System.exit(2);
         }
         Path source = Path.of(args[0]);
@@ -1271,7 +1273,7 @@ public final class M6502Asm {
         for (int i = 1; i < args.length; i++) {
             if (args[i].equals("-l") && i + 1 < args.length) {
                 list = Path.of(args[++i]);
-            } else if (args[i].equals("--c64") || args[i].equals("--kim1")) {
+            } else if (args[i].equals("--c64") || args[i].equals("--kim1") || args[i].equals("--nes")) {
                 names = M6502Symbols.resource("/mos6502/" + args[i].substring(2) + ".sym");
             } else {
                 out = Path.of(args[i]);
@@ -1294,6 +1296,8 @@ public final class M6502Asm {
             Files.writeString(out, r.toPaperTape(), StandardCharsets.US_ASCII);
         } else if (name.endsWith(".bin")) {
             Files.write(out, r.getBytes());
+        } else if (name.endsWith(".nes")) {
+            Files.write(out, org.jemu.micro.nes.Cartridge.fromProgram(r::get, r.getStart()));
         } else {
             Files.write(out, r.toPrg());
         }

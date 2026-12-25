@@ -35,7 +35,7 @@ mvn exec:java               # start the window to choose a machine (org.jemu.JEm
 
 In NetBeans (or any other IDE with Maven support) simply open the folder
 containing `pom.xml` as a project; *Run Project* starts `org.jemu.JEmu`, a window to choose the
-emulator (Seiko UC-2000, Busicom 141-PF, MITS Altair 8800, Sinclair ZX81, ZX Spectrum 48K and 128K, KIM-1, Commodore 64, Vectrex, Sega Master System, CP/M machine). It
+emulator (Seiko UC-2000, Busicom 141-PF, MITS Altair 8800, Sinclair ZX81, ZX Spectrum 48K and 128K, KIM-1, Commodore 64, Vectrex, Sega Master System, NES, CP/M machine). It
 remembers the last choice. An argument starts an emulator directly, e.g.
 `java -cp target/classes org.jemu.JEmu uc2000` (`--list` shows all); in NetBeans put the id into
 *Project Properties → Run → Arguments*.
@@ -58,6 +58,7 @@ Packages:
 | `org.jemu.micro.altair` | MITS Altair 8800: `Altair8800` (front panel, serial boards), `ui.AltairViewer`, `ui.AltairPanel` |
 | `org.jemu.micro.m6809` | Motorola 6809: `M6809` (complete, cycle by cycle on the bus), `M6809Bus`; `tools.M6809Asm` (assembler), `tools.M6809Disasm`, `tools.M6809View` (for the debugger) |
 | `org.jemu.micro.vectrex` | Vectrex: `Vectrex` (memory, analog vector hardware, controllers), `ui.VectrexViewer`, `ui.VectrexScreen` |
+| `org.jemu.micro.nes` | Nintendo Entertainment System: `Nes` (2A03 bus, DMA, joypads), `NesPpu` (2C02, dot by dot), `NesApu` (sound), `NesPalette`, `Cartridge` (.nes), `Mapper`/`Mappers` (0, 1, 2, 3, 4, 7, 11, 66), `ui.NesViewer` |
 | `org.jemu.micro.sms` | Sega Master System: `MasterSystem` (memory, mapper, ports, joypads), `SmsVdp` (video, mode 4), `Sn76489` (sound), `ui.SmsViewer` |
 | `org.jemu.micro.zx81` | Sinclair ZX81: `ZX81` (machine with ULA), `ZX81Tape` (cassette), `ui.ZX81Viewer` |
 | `org.jemu.micro.spectrum` | Sinclair ZX Spectrum 48K and 128K: `ZXSpectrum` (machine with ULA, contended memory, beeper; 128K paging and AY), `SpectrumTape` (tape blocks and their signal), `Tzx` (.tzx files), `SpectrumSnapshot` (.z80, .sna), `ui.SpectrumViewer`, `ui.SpectrumKeyboard` |
@@ -409,6 +410,51 @@ own. *File → Save assembled program* writes a .sms with the `TMR SEGA`
 header and its checksum filled in, for other emulators or a flash
 cartridge. The debugger (Cmd/Ctrl+D) shows the VDP, the sound chip and
 the mapper; `Z80Asm --sms` knows the names `RAM` and `MAPPER_SLOT0..2`.
+
+## Nintendo Entertainment System
+
+`JEmu nes` starts the NES (the Famicom of 1983, the NES of 1985): the
+Ricoh 2A03 - a 6502 without the decimal mode, with the sound on the chip -
+2 KB of RAM and the 2C02 picture processor. Every bus cycle of the CPU
+advances the PPU by three dots (3.2 on PAL) and the APU by one cycle, so
+raster effects, split screens and the sprite 0 hit happen at the right
+dot.
+
+The **PPU** fetches the background eight dots per tile into shift
+registers and scrolls with the internal v/t/x/w registers; sprites are
+searched during the line (eight at most, with the chip's faulty overflow
+search and its timing) and fetched at dots 257-320. The vertical blank
+flag, its NMI and their races with reading $2002, the skipped dot of odd
+frames, the $2007 read buffer and the decaying open bus behave as on the
+chip. Its colours are computed from the 2C02's video signal (twelve
+phases, measured voltage levels, YIQ decoding) instead of taken from a
+table. The **APU** has the two pulse channels with envelopes and sweeps,
+the triangle, the noise channel, the DMC with its DMA and interrupt, and
+the frame counter in both modes; the channels are mixed with the DAC's
+non-linear curves and the console's filters.
+
+Cartridges are .nes files (iNES and NES 2.0, with trainer) with the
+mappers NROM (0), MMC1 (1), UxROM (2), CNROM (3), MMC3 (4, with the scan
+line counter on A12), AxROM (7), Color Dreams (11) and GxROM (66);
+battery-backed RAM is kept in a .sav file next to the .nes file.
+
+Keys: joypad 1 = arrow keys, X = A, Z (or Y) = B, Enter = Start, Space
+or Shift = Select; joypad 2 = W A S D, G, F, T, R. F12 reset, F5 holds
+the emulation; *Machine* switches NTSC/PAL and hides the 8 lines at the
+top and bottom that a TV doesn't show. 6502 programs (.asm) at $8000 or
+$C000 with the vectors at $FFFA become an NROM cartridge with CHR RAM;
+the example JEMU NES (*File → Examples*) holds a title still above a
+scrolling playfield with the sprite 0 hit, moves a ball with the joypad,
+beeps on A and changes colour on B - with JEmu's own font. `M6502Asm
+--nes` knows the PPU and APU registers by name (`PPUCTRL`, `OAMDMA`,
+`JOY1`, `SQ1_VOL` ...) and writes .nes files; the debugger (Cmd/Ctrl+D)
+shows the PPU, the APU and the mapper.
+
+The emulation passes blargg's CPU, PPU (vertical blank and NMI timing,
+open bus, read buffer, sprite 0 hit, sprite overflow), APU and MMC3 test
+ROMs; `NesSuiteTest` runs them with `-Djemu.nestests=<path to
+nes-test-roms>`. Not yet: an NMI or IRQ hijacking BRK and the
+interrupt delay of taken branches.
 
 ## Sinclair ZX81
 

@@ -1,0 +1,32 @@
+# Nintendo Entertainment System: the registers of the PPU and the APU
+# (the usual names of the NESdev wiki). Format: address name [; note]
+2000 PPUCTRL ; NMI, sprite size, pattern tables, increment, nametable
+2001 PPUMASK ; emphasis, sprites/background on, left column, greyscale
+2002 PPUSTATUS ; vblank, sprite 0 hit, overflow (reading clears vblank and the latch)
+2003 OAMADDR ; sprite memory address
+2004 OAMDATA ; sprite memory data
+2005 PPUSCROLL ; X then Y
+2006 PPUADDR ; high then low byte of the VRAM address
+2007 PPUDATA ; VRAM data
+4000 SQ1_VOL ; pulse 1: duty, halt, constant, volume/envelope
+4001 SQ1_SWEEP ; pulse 1: sweep
+4002 SQ1_LO ; pulse 1: period low
+4003 SQ1_HI ; pulse 1: length, period high
+4004 SQ2_VOL ; pulse 2: duty, halt, constant, volume/envelope
+4005 SQ2_SWEEP ; pulse 2: sweep
+4006 SQ2_LO ; pulse 2: period low
+4007 SQ2_HI ; pulse 2: length, period high
+4008 TRI_LINEAR ; triangle: control, linear counter
+400A TRI_LO ; triangle: period low
+400B TRI_HI ; triangle: length, period high
+400C NOISE_VOL ; noise: halt, constant, volume/envelope
+400E NOISE_LO ; noise: mode, period
+400F NOISE_HI ; noise: length
+4010 DMC_FREQ ; DMC: IRQ, loop, rate
+4011 DMC_RAW ; DMC: output level
+4012 DMC_START ; DMC: sample address C000 + 64 * n
+4013 DMC_LEN ; DMC: sample length 16 * n + 1
+4014 OAMDMA ; copies page n to the sprite memory
+4015 SND_CHN ; channels on/off; status and interrupts
+4016 JOY1 ; joypad 1 (write: strobe)
+4017 JOY2 ; joypad 2; write: frame counter
